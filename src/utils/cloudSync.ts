@@ -10,7 +10,11 @@ alter table public.homework_saves enable row level security;
 create policy "allow_family_sync" on public.homework_saves for all using (true) with check (true);`;
 
 function normalizeBaseUrl(url: string): string {
-  return url.trim().replace(/\/+$/, '');
+  return url
+    .trim()
+    .replace(/\/+$/, '')
+    .replace(/\/rest(\/v1)?$/i, '')
+    .replace(/\/+$/, '');
 }
 
 /** 上传当前本地存档到 Supabase */
