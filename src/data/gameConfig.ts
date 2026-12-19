@@ -3,6 +3,7 @@ import type {
   MonsterId,
   MonsterStage,
   RealReward,
+  SeasonId,
   TemplatesConfig,
   VirtualItem,
 } from '../types';
@@ -57,6 +58,107 @@ export const GEM_CONFIG: Record<GemType, GemMeta> = {
 };
 
 export const GEM_ORDER: GemType[] = ['pink', 'red', 'blue', 'green'];
+
+// ============ 4 大主题赛季轮换配置 ============
+
+export interface SeasonMeta {
+  id: SeasonId;
+  name: string;
+  badge: string;
+  tagline: string;
+  accentBg: string;
+  monsterNames: Record<MonsterId, string>;
+  bodyTint: Record<MonsterId, string>;
+}
+
+export const SEASONS: Record<SeasonId, SeasonMeta> = {
+  classic: {
+    id: 'classic',
+    name: '经典书斋季',
+    badge: '📚 经典季',
+    tagline: '元老级毛毛团怪兽出没，打败它们拿宝石！',
+    accentBg: '#FFF0EB',
+    monsterNames: {
+      chinese: '墨汁毛毛怪',
+      math: '算术毛毛怪',
+      english: '字母毛毛怪',
+      reading: '书海巨毛龙',
+    },
+    bodyTint: {
+      chinese: '#FF7A59',
+      math: '#5BA4FF',
+      english: '#4ADE80',
+      reading: '#A78BFA',
+    },
+  },
+  dino: {
+    id: 'dino',
+    name: '恐龙毛毛季',
+    badge: '🦖 恐龙季',
+    tagline: '史前毛绒小恐龙来袭，快用作业驯服它们！',
+    accentBg: '#ECFCCB',
+    monsterNames: {
+      chinese: '霸王墨龙',
+      math: '三角尺剑龙',
+      english: '字母翼毛龙',
+      reading: '书海巨霸龙',
+    },
+    bodyTint: {
+      chinese: '#F97316',
+      math: '#0EA5E9',
+      english: '#84CC16',
+      reading: '#9333EA',
+    },
+  },
+  ocean: {
+    id: 'ocean',
+    name: '深海毛毛季',
+    badge: '🐙 深海季',
+    tagline: '潜入海底王国，击败吐泡泡的海底毛毛怪！',
+    accentBg: '#E0F2FE',
+    monsterNames: {
+      chinese: '章鱼墨毛怪',
+      math: '珊瑚算术怪',
+      english: '海星字母怪',
+      reading: '深海书鲸BOSS',
+    },
+    bodyTint: {
+      chinese: '#FB7185',
+      math: '#38BDF8',
+      english: '#2DD4BF',
+      reading: '#6366F1',
+    },
+  },
+  dessert: {
+    id: 'dessert',
+    name: '甜品捣蛋季',
+    badge: '🧁 甜品季',
+    tagline: '香喷喷的奶油毛毛怪来捣乱啦，一口气清光！',
+    accentBg: '#FCE7F3',
+    monsterNames: {
+      chinese: '草莓奶油毛怪',
+      math: '蓝莓华夫毛怪',
+      english: '抹茶糖果毛怪',
+      reading: '巨型书本蛋糕BOSS',
+    },
+    bodyTint: {
+      chinese: '#F472B6',
+      math: '#60A5FA',
+      english: '#34D399',
+      reading: '#C084FC',
+    },
+  },
+};
+
+export const SEASON_ORDER: SeasonId[] = ['classic', 'dino', 'ocean', 'dessert'];
+
+/** 按自然周自动轮换当前赛季 */
+export function getAutoSeasonForDate(dateStr: string): SeasonId {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  const weekNum = Math.floor(dt.getTime() / (7 * 24 * 60 * 60 * 1000));
+  return SEASON_ORDER[Math.abs(weekNum) % SEASON_ORDER.length];
+}
 
 export interface MonsterMeta {
   id: MonsterId;
@@ -151,6 +253,10 @@ export const MONSTER_META: Record<MonsterId, MonsterMeta> = {
   },
 };
 
+export function getSeasonalMonsterName(monsterId: MonsterId, seasonId: SeasonId): string {
+  return SEASONS[seasonId]?.monsterNames[monsterId] || MONSTER_META[monsterId].name;
+}
+
 export function getMonsterStage(progressPercent: number, isDefeated: boolean): MonsterStage {
   if (isDefeated || progressPercent >= 100) return 'defeated';
   if (progressPercent <= 0) return 'fierce';
@@ -174,7 +280,6 @@ export function getStageLabel(stage: MonsterStage): string {
   }
 }
 
-/** 英雄升级所需经验：NextLevelExp(L) = 100 + (L - 1) * 80 */
 export function getExpForNextLevel(level: number): number {
   return 100 + (level - 1) * 80;
 }
@@ -210,18 +315,15 @@ export const HERO_AVATARS = [
   { id: 'hero_cat', name: '喵喵勇者', emoji: '🐱', bg: '#FCE7F3' },
 ];
 
-/** 宝石掉落计算：保底 + 暴击 */
 export function rollMonsterGems(monsterId: MonsterId, streakDays: number): GemType[] {
   const r = Math.random();
   if (monsterId === 'reading') {
-    // 阅读大 BOSS：保底 1 颗高阶宝石 + 满勤额外 1 颗惊喜宝石
     const pinkChance = streakDays >= 6 ? 1.0 : streakDays >= 2 ? 0.7 : 0.4;
     const primary: GemType = r < pinkChance ? 'pink' : 'red';
     const bonusRoll = Math.random();
     const bonus: GemType = bonusRoll < 0.35 ? 'red' : bonusRoll < 0.75 ? 'blue' : 'green';
     return [primary, bonus];
   }
-  // 语/数/英小怪：45% 绿，40% 蓝，15% 暴击红
   if (r < 0.45) return ['green'];
   if (r < 0.85) return ['blue'];
   return ['red'];
@@ -358,7 +460,7 @@ export const VIRTUAL_SHOP_ITEMS: VirtualItem[] = [
     cost: 15,
     minLevel: 1,
     emoji: '🐕',
-    description: '汪汪！每次打怪都在旁边为你加油！',
+    description: '汪汪！喂食小饼干可进化成闪电神犬！',
   },
   {
     id: 'pet_cat',
@@ -367,7 +469,7 @@ export const VIRTUAL_SHOP_ITEMS: VirtualItem[] = [
     cost: 22,
     minLevel: 2,
     emoji: '🐈',
-    description: '喵呜~ 最喜欢抓毛毛团怪兽的尾巴！',
+    description: '喵呜~ 进化后化身星辰魔法猫助阵！',
   },
   {
     id: 'pet_dragon',
@@ -376,8 +478,54 @@ export const VIRTUAL_SHOP_ITEMS: VirtualItem[] = [
     cost: 40,
     minLevel: 4,
     emoji: '🐲',
-    description: '呼呼喷出小火苗，助你斩杀阅读大BOSS！',
+    description: '终极伙伴！可进化为传说黄金巨龙！',
   },
+];
+
+// ============ 宠物 3 阶进化体系 ============
+
+export interface PetEvoStage {
+  level: 1 | 2 | 3;
+  name: string;
+  emoji: string;
+  assistText: string;
+  needExpToNext: number;
+}
+
+export const PET_EVOLUTIONS: Record<string, Record<1 | 2 | 3, PetEvoStage>> = {
+  pet_shiba: {
+    1: { level: 1, name: '幼崽小柴犬', emoji: '🐶', assistText: '🐶 小柴犬汪汪助威！', needExpToNext: 30 },
+    2: { level: 2, name: '疾风柴犬侠', emoji: '🐕', assistText: '🐕 疾风柴犬闪电补刀！', needExpToNext: 60 },
+    3: { level: 3, name: '黄金雷霆神犬', emoji: '🦮✨', assistText: '⚡ 雷霆神犬超级连击！', needExpToNext: 999 },
+  },
+  pet_cat: {
+    1: { level: 1, name: '奶团小奶猫', emoji: '🐱', assistText: '🐱 小奶猫肉垫拍击！', needExpToNext: 30 },
+    2: { level: 2, name: '棉花糖剑客猫', emoji: '🐈', assistText: '🐈 剑客猫喵喵旋风斩！', needExpToNext: 60 },
+    3: { level: 3, name: '星辰魔法猫王', emoji: '🐈‍⬛✨', assistText: '🌟 魔法猫王星光制裁！', needExpToNext: 999 },
+  },
+  pet_dragon: {
+    1: { level: 1, name: '蛋壳小火龙', emoji: '🦎', assistText: '🦎 小火龙喷出小火星！', needExpToNext: 30 },
+    2: { level: 2, name: '烈焰飞天龙', emoji: '🐲', assistText: '🐲 飞天龙烈焰吐息！', needExpToNext: 60 },
+    3: { level: 3, name: '传说圣光巨龙', emoji: '🐉✨', assistText: '🔥 圣光巨龙终极龙息！', needExpToNext: 999 },
+  },
+};
+
+export const STREAK_SHIELD_COST = 12;
+export const PET_SNACK_COST = 5;
+
+export interface QualityBonusDef {
+  id: 'neat' | 'perfect' | 'focused';
+  label: string;
+  emoji: string;
+  gem: GemType;
+  exp: number;
+  desc: string;
+}
+
+export const QUALITY_BONUSES: QualityBonusDef[] = [
+  { id: 'neat', label: '字迹工整奖', emoji: '✍️', gem: 'blue', exp: 20, desc: '+1 蓝宝石 (3币) & +20 EXP' },
+  { id: 'perfect', label: '全对无错题暴击', emoji: '💯', gem: 'red', exp: 40, desc: '+1 红宝石 (5币) & +40 EXP' },
+  { id: 'focused', label: '专注高效完成', emoji: '⚡', gem: 'green', exp: 15, desc: '+1 绿宝石 (1币) & +15 EXP' },
 ];
 
 export interface AchievementDef {
@@ -394,4 +542,6 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { id: 'coin_100', title: '小小富翁', description: '累计通过宝石兑换获得 100 金币', emoji: '💰' },
   { id: 'streak_3', title: '三日连胜勇士', description: '连续 3 天完成全部作业并斩杀大 BOSS', emoji: '🔥' },
   { id: 'streak_7', title: '一周满勤传说', description: '连续 7 天满勤打卡，自律之星！', emoji: '🏆' },
+  { id: 'pet_evo', title: '王牌驯兽师', description: '通过喂食小饼干让助战小宠物成功进化', emoji: '🐾' },
+  { id: 'quality_star', title: '作业质量之星', description: '获得爸爸妈妈颁发的作业质量暴击奖励', emoji: '🌟' },
 ];

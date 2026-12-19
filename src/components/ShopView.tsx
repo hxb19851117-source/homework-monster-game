@@ -1,29 +1,39 @@
 import React, { useState } from 'react';
-import { Coins, Gift, Sparkles, Ticket, CheckCircle2, Lock } from 'lucide-react';
+import { Coins, Gift, Sparkles, Ticket, CheckCircle2, Lock, Pin, Shield } from 'lucide-react';
 import type { HeroProfile, RealReward, Voucher } from '../types';
-import { VIRTUAL_SHOP_ITEMS } from '../data/gameConfig';
+import {
+  PET_SNACK_COST,
+  STREAK_SHIELD_COST,
+  VIRTUAL_SHOP_ITEMS,
+} from '../data/gameConfig';
 
 interface ShopViewProps {
   profile: HeroProfile;
   realRewards: RealReward[];
   vouchers: Voucher[];
+  onPinRealReward: (rewardId: string | null) => void;
   onRedeemRealReward: (rewardId: string) => boolean;
   onBuyOrEquipVirtual: (itemId: string) => { ok: boolean; msg: string };
+  onBuyStreakShield: () => { ok: boolean; msg: string };
+  onBuyPetSnack: () => { ok: boolean; msg: string };
 }
 
 export const ShopView: React.FC<ShopViewProps> = ({
   profile,
   realRewards,
   vouchers,
+  onPinRealReward,
   onRedeemRealReward,
   onBuyOrEquipVirtual,
+  onBuyStreakShield,
+  onBuyPetSnack,
 }) => {
   const [tab, setTab] = useState<'real' | 'virtual' | 'vouchers'>('real');
   const [toast, setToast] = useState<string | null>(null);
 
   const showToast = (msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast(null), 2600);
+    setTimeout(() => setToast(null), 2800);
   };
 
   const handleRedeem = (r: RealReward) => {
@@ -51,13 +61,19 @@ export const ShopView: React.FC<ShopViewProps> = ({
             🏪 勇士金币大商店
           </h2>
           <p className="text-sm font-bold text-[#635560] mt-1">
-            大额金币换现实心愿，小额金币买酷炫装备和可爱小宠物！
+            可以把大心愿置顶到首页存钱罐，也能买连胜保护卡、宠物饼干与酷炫装备！
           </p>
         </div>
 
-        <div className="px-4 py-2.5 rounded-2xl bg-amber-300 border-[2.5px] border-[#2B2129] shadow-[0_3px_0_#2B2129] flex items-center gap-2">
-          <Coins className="w-5 h-5 text-[#2B2129]" />
-          <span className="text-lg font-extrabold text-[#2B2129]">{profile.coins} 金币</span>
+        <div className="flex items-center gap-2.5">
+          <div className="px-3 py-2 rounded-2xl bg-sky-100 border-2 border-[#2B2129] text-xs font-extrabold text-sky-950 flex items-center gap-1">
+            <Shield className="w-4 h-4 text-sky-600" />
+            保护卡 ×{profile.streakShields}
+          </div>
+          <div className="px-4 py-2 rounded-2xl bg-amber-300 border-[2.5px] border-[#2B2129] shadow-[0_3px_0_#2B2129] flex items-center gap-2">
+            <Coins className="w-5 h-5 text-[#2B2129]" />
+            <span className="text-lg font-extrabold text-[#2B2129]">{profile.coins} 金币</span>
+          </div>
         </div>
       </div>
 
@@ -81,7 +97,7 @@ export const ShopView: React.FC<ShopViewProps> = ({
           }`}
         >
           <Sparkles className="w-4 h-4" />
-          英雄装备铺（武器/皮肤/宠物）
+          装备、道具与萌宠
         </button>
         <button
           type="button"
@@ -111,19 +127,43 @@ export const ShopView: React.FC<ShopViewProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {realRewards.map((reward) => {
             const canAfford = profile.coins >= reward.cost;
+            const isPinned = profile.pinnedRewardId === reward.id;
             return (
               <div
                 key={reward.id}
-                className="toy-card p-5 bg-white flex flex-col justify-between gap-4"
+                className={`toy-card p-5 flex flex-col justify-between gap-4 ${
+                  isPinned ? 'bg-[#FFFBF0] border-orange-500' : 'bg-white'
+                }`}
               >
                 <div className="flex items-start gap-3.5">
                   <div className="w-14 h-14 rounded-2xl bg-[#FFF6E5] border-2 border-[#2B2129] flex items-center justify-center text-3xl shrink-0">
                     {reward.emoji}
                   </div>
-                  <div>
-                    <h3 className="font-display text-lg text-[#2B2129] leading-snug">
-                      {reward.title}
-                    </h3>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-start justify-between gap-1">
+                      <h3 className="font-display text-lg text-[#2B2129] leading-snug">
+                        {reward.title}
+                      </h3>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onPinRealReward(isPinned ? null : reward.id);
+                          showToast(
+                            isPinned
+                              ? '已取消首页存钱罐置顶'
+                              : `🎯 已将「${reward.title}」设为首页大心愿存钱罐目标！`
+                          );
+                        }}
+                        className={`p-1.5 rounded-xl border-2 cursor-pointer shrink-0 transition-colors ${
+                          isPinned
+                            ? 'bg-orange-400 text-white border-[#2B2129]'
+                            : 'bg-white text-[#8A7D88] border-[#E5D5BC] hover:border-[#2B2129] hover:text-[#2B2129]'
+                        }`}
+                        title={isPinned ? '取消首页置顶' : '设为首页大心愿存钱罐目标'}
+                      >
+                        <Pin className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                     <p className="text-xs font-semibold text-[#635560] mt-1">
                       {reward.description || '兑换后生成心愿券找爸爸妈妈兑现！'}
                     </p>
@@ -151,14 +191,68 @@ export const ShopView: React.FC<ShopViewProps> = ({
         </div>
       )}
 
-      {/* 2. 游戏内虚拟装扮 */}
+      {/* 2. 游戏内虚拟装扮 & 实用消耗品 */}
       {tab === 'virtual' && (
         <div className="space-y-6">
+          {/* 实用冒险道具：连胜保护卡 & 宠物小饼干 */}
+          <div className="space-y-3">
+            <h3 className="font-display text-xl text-[#2B2129]">🎒 实用冒险补给品</h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="toy-card-sm p-4 bg-sky-50 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-12 h-12 rounded-xl bg-white border-2 border-[#2B2129] flex items-center justify-center text-2xl shrink-0">
+                    🛡️
+                  </div>
+                  <div>
+                    <div className="font-extrabold text-sm text-[#2B2129]">
+                      连胜保护卡 <span className="text-sky-700">(已有 {profile.streakShields} 张)</span>
+                    </div>
+                    <div className="text-xs font-semibold text-[#635560] mt-0.5">
+                      生病或外出忘打卡时自动消耗，稳稳保住连胜纪录！
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={profile.coins < STREAK_SHIELD_COST}
+                  onClick={() => showToast(onBuyStreakShield().msg)}
+                  className="toy-btn px-3.5 py-2 bg-amber-300 text-xs font-extrabold shrink-0"
+                >
+                  🪙 {STREAK_SHIELD_COST} 购买
+                </button>
+              </div>
+
+              <div className="toy-card-sm p-4 bg-pink-50 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-12 h-12 rounded-xl bg-white border-2 border-[#2B2129] flex items-center justify-center text-2xl shrink-0">
+                    🦴
+                  </div>
+                  <div>
+                    <div className="font-extrabold text-sm text-[#2B2129]">
+                      宠物能量小饼干 <span className="text-pink-700">(已有 {profile.petSnacks} 块)</span>
+                    </div>
+                    <div className="text-xs font-semibold text-[#635560] mt-0.5">
+                      喂给助战小宠物提升亲密度，助力宠物进化觉醒！
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={profile.coins < PET_SNACK_COST}
+                  onClick={() => showToast(onBuyPetSnack().msg)}
+                  className="toy-btn px-3.5 py-2 bg-amber-300 text-xs font-extrabold shrink-0"
+                >
+                  🪙 {PET_SNACK_COST} 购买
+                </button>
+              </div>
+            </div>
+          </div>
+
           {(
             [
               { cat: 'weapon', title: '⚔️ 酷炫打怪武器（改变攻击特效）' },
               { cat: 'skin', title: '🦸 英雄装扮与披风' },
-              { cat: 'pet', title: '🐾 助战萌宠伙伴' },
+              { cat: 'pet', title: '🐾 助战萌宠伙伴（可喂养 3 阶进化！）' },
             ] as const
           ).map((section) => (
             <div key={section.cat} className="space-y-3">

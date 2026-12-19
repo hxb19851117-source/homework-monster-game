@@ -1,18 +1,19 @@
 import React, { useEffect } from 'react';
 import confetti from 'canvas-confetti';
 import { Sparkles, X } from 'lucide-react';
-import type { BattleRewardPopup } from '../types';
+import type { BattleRewardPopup, SeasonId } from '../types';
 import { GEM_CONFIG } from '../data/gameConfig';
 import { MonsterAvatar } from './MonsterAvatar';
 import { GemIcon } from './GemIcon';
 
 interface RewardModalProps {
   popup: BattleRewardPopup | null;
+  seasonId: SeasonId;
   onClose: () => void;
   onGoToBag: () => void;
 }
 
-export const RewardModal: React.FC<RewardModalProps> = ({ popup, onClose, onGoToBag }) => {
+export const RewardModal: React.FC<RewardModalProps> = ({ popup, seasonId, onClose, onGoToBag }) => {
   useEffect(() => {
     if (!popup || popup.waitingApproval) return;
     confetti({
@@ -40,7 +41,9 @@ export const RewardModal: React.FC<RewardModalProps> = ({ popup, onClose, onGoTo
 
         <div className="flex flex-col items-center text-center">
           <span className="px-3 py-1 rounded-full text-xs font-extrabold border-2 border-[#2B2129] bg-amber-300 text-[#2B2129] mb-2">
-            {popup.waitingApproval
+            {popup.bonusLabel
+              ? '🌟 作业质量暴击奖励！'
+              : popup.waitingApproval
               ? '⏳ 等待爸爸妈妈验收'
               : popup.isBoss
               ? '🏆 终极大 BOSS 斩杀成功！'
@@ -48,16 +51,21 @@ export const RewardModal: React.FC<RewardModalProps> = ({ popup, onClose, onGoTo
           </span>
 
           <h3 className="font-display text-2xl text-[#2B2129] mb-2">
-            {popup.waitingApproval
+            {popup.bonusLabel
+              ? popup.monsterName
+              : popup.waitingApproval
               ? `${popup.monsterName} 已被打到求饶！`
               : `成功击败 ${popup.monsterName}！`}
           </h3>
 
-          <MonsterAvatar
-            monsterId={popup.monsterId}
-            stage={popup.waitingApproval ? 'begging' : 'defeated'}
-            size={136}
-          />
+          {!popup.bonusLabel && (
+            <MonsterAvatar
+              monsterId={popup.monsterId}
+              seasonId={seasonId}
+              stage={popup.waitingApproval ? 'begging' : 'defeated'}
+              size={136}
+            />
+          )}
 
           {popup.waitingApproval ? (
             <p className="text-sm font-bold text-[#635560] mt-2 leading-relaxed">

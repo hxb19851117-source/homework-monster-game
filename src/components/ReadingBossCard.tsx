@@ -1,13 +1,20 @@
 import React, { useState, useEffect } from 'react';
 import { Check, Play, Pause, Plus, Zap, Shield, Clock, Sparkles } from 'lucide-react';
-import type { FactionId, ReadingBossState } from '../types';
-import { MONSTER_META, getMonsterStage, getStageLabel } from '../data/gameConfig';
+import type { FactionId, ReadingBossState, SeasonId } from '../types';
+import {
+  MONSTER_META,
+  SEASONS,
+  getMonsterStage,
+  getSeasonalMonsterName,
+  getStageLabel,
+} from '../data/gameConfig';
 import { MonsterAvatar } from './MonsterAvatar';
 import { GemIcon } from './GemIcon';
 import { sound } from '../utils/sound';
 
 interface ReadingBossCardProps {
   bossState: ReadingBossState;
+  seasonId: SeasonId;
   readingProgress: number;
   allThreeFactionsCleared: boolean;
   factionClearedMap: Record<FactionId, boolean>;
@@ -20,6 +27,7 @@ interface ReadingBossCardProps {
 
 export const ReadingBossCard: React.FC<ReadingBossCardProps> = ({
   bossState,
+  seasonId,
   readingProgress,
   allThreeFactionsCleared,
   factionClearedMap,
@@ -30,6 +38,8 @@ export const ReadingBossCard: React.FC<ReadingBossCardProps> = ({
   onUnleashFinisher,
 }) => {
   const meta = MONSTER_META.reading;
+  const seasonMeta = SEASONS[seasonId];
+  const bossName = getSeasonalMonsterName('reading', seasonId);
   const [timerRunning, setTimerRunning] = useState(false);
   const [secondsTick, setSecondsTick] = useState(0);
   const [isHit, setIsHit] = useState(false);
@@ -85,9 +95,12 @@ export const ReadingBossCard: React.FC<ReadingBossCardProps> = ({
             👑 每日终极大 BOSS
           </span>
           <h2 className="font-display text-xl sm:text-2xl text-[#2B2129] leading-none">
-            {meta.name}
+            {bossName}
           </h2>
-          <span className="hidden sm:inline-flex items-center gap-1 text-xs font-bold text-pink-700 bg-pink-100 px-2.5 py-0.5 rounded-full border border-pink-400">
+          <span className="px-2.5 py-0.5 rounded-full bg-white border-2 border-[#2B2129] text-xs font-extrabold text-[#2B2129]">
+            {seasonMeta.badge}
+          </span>
+          <span className="hidden md:inline-flex items-center gap-1 text-xs font-bold text-pink-700 bg-pink-100 px-2.5 py-0.5 rounded-full border border-pink-400">
             <GemIcon type="pink" size={16} /> 掉落粉宝石 / 红宝石
           </span>
         </div>
@@ -130,6 +143,7 @@ export const ReadingBossCard: React.FC<ReadingBossCardProps> = ({
 
           <MonsterAvatar
             monsterId="reading"
+            seasonId={seasonId}
             stage={stage}
             isHit={isHit}
             hasShield={!allThreeFactionsCleared}

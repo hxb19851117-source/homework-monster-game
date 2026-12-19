@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
 import { Check, Plus, Trash2, Sparkles, ShieldAlert } from 'lucide-react';
-import type { FactionId, FactionState } from '../types';
+import type { FactionId, FactionState, PetProgress, SeasonId } from '../types';
 import {
   MONSTER_META,
+  PET_EVOLUTIONS,
   VIRTUAL_SHOP_ITEMS,
   getMonsterStage,
+  getSeasonalMonsterName,
   getStageLabel,
 } from '../data/gameConfig';
 import { MonsterAvatar } from './MonsterAvatar';
@@ -13,8 +15,11 @@ import { sound } from '../utils/sound';
 
 interface FactionCardProps {
   factionId: FactionId;
+  seasonId: SeasonId;
   factionState: FactionState;
   equippedWeaponId: string;
+  equippedPetId: string;
+  petProgress?: PetProgress;
   lockChildTaskEdit: boolean;
   requireParentApproval: boolean;
   onToggleTask: (factionId: FactionId, taskId: string) => { attacked: boolean; defeatedNow: boolean };
@@ -24,8 +29,11 @@ interface FactionCardProps {
 
 export const FactionCard: React.FC<FactionCardProps> = ({
   factionId,
+  seasonId,
   factionState,
   equippedWeaponId,
+  equippedPetId,
+  petProgress,
   lockChildTaskEdit,
   requireParentApproval,
   onToggleTask,
@@ -33,10 +41,15 @@ export const FactionCard: React.FC<FactionCardProps> = ({
   onRemoveTask,
 }) => {
   const meta = MONSTER_META[factionId];
+  const monsterName = getSeasonalMonsterName(factionId, seasonId);
   const weapon = VIRTUAL_SHOP_ITEMS.find((i) => i.id === equippedWeaponId) || VIRTUAL_SHOP_ITEMS[0];
+  const petEvo =
+    equippedPetId !== 'pet_none' && PET_EVOLUTIONS[equippedPetId]
+      ? PET_EVOLUTIONS[equippedPetId][petProgress?.level || 1]
+      : null;
 
   const [isHit, setIsHit] = useState(false);
-  const [floatText, setFloatText] = useState<{ id: number; text: string } | null>(null);
+  const [floatText, setFloatText] = useState<{ id: number; text: string; petAssist?: string } | null>(null);
   const [newTaskTitle, setNewTaskTitle] = useState('');
   const [showAddInput, setShowAddInput] = useState(false);
 
@@ -64,6 +77,7 @@ export const FactionCard: React.FC<FactionCardProps> = ({
       setFloatText({
         id: Date.now(),
         text: `${weapon.attackEffectLabel || '攻击!'} -${dmg}% HP`,
+        petAssist: petEvo ? petEvo.assistText : undefined,
       });
       setTimeout(() => setIsHit(false), 500);
       setTimeout(() => {
@@ -100,7 +114,7 @@ export const FactionCard: React.FC<FactionCardProps> = ({
           >
             {meta.factionLabel}
           </span>
-          <h3 className="font-display text-lg text-[#2B2129] leading-none">{meta.name}</h3>
+          <h3 className="font-display text-lg text-[#2B2129] leading-none">{monsterName}</h3>
         </div>
         <span
           className={`text-xs font-bold px-2.5 py-1 rounded-full border-2 border-[#2B2129] ${
@@ -122,17 +136,24 @@ export const FactionCard: React.FC<FactionCardProps> = ({
           “{waitingApproval ? '呜呜我已经被打残啦，快叫爸爸妈妈验收封印我吧！' : quote}”
         </div>
 
-        {/* 飘字伤害特效 */}
+        {/* 飘字伤害特效 + 宠物助攻 */}
         {floatText && (
           <div
             key={floatText.id}
-            className="anim-float-dmg pointer-events-none absolute top-16 left-1/2 z-20 whitespace-nowrap px-3 py-1 rounded-full bg-amber-300 border-2 border-[#2B2129] text-sm font-extrabold text-[#2B2129] shadow-sm"
+            className="anim-float-dmg pointer-events-none absolute top-14 left-1/2 z-20 flex flex-col items-center gap-1"
           >
-            {floatText.text}
+            <div className="whitespace-nowrap px-3 py-1 rounded-full bg-amber-300 border-2 border-[#2B2129] text-sm font-extrabold text-[#2B2129] shadow-sm">
+              {floatText.text}
+            </div>
+            {floatText.petAssist && (
+              <div className="whitespace-nowrap px-2.5 py-0.5 rounded-full bg-pink-200 border-2 border-[#2B2129] text-xs font-extrabold text-[#2B2129]">
+                {floatText.petAssist}
+              </div>
+            )}
           </div>
         )}
 
-        <MonsterAvatar monsterId={factionId} stage={stage} isHit={isHit} size={146} />
+        <MonsterAvatar monsterId={factionId} seasonId={seasonId} stage={stage} isHit={isHit} size={146} />
 
         {/* 血条与完成度 */}
         <div className="w-full mt-1">

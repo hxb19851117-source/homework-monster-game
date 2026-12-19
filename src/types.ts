@@ -2,6 +2,7 @@ export type FactionId = 'chinese' | 'math' | 'english';
 export type MonsterId = FactionId | 'reading';
 export type GemType = 'green' | 'blue' | 'red' | 'pink';
 export type MonsterStage = 'fierce' | 'alert' | 'scared' | 'begging' | 'defeated';
+export type SeasonId = 'classic' | 'dino' | 'ocean' | 'dessert';
 
 export interface HomeworkTask {
   id: string;
@@ -11,13 +12,9 @@ export interface HomeworkTask {
 
 export interface FactionState {
   tasks: HomeworkTask[];
-  /** 是否已全部完成并触发过击败（若开启家长验收则需 approved 后才结算宝石） */
   defeated: boolean;
-  /** 家长验收状态 */
   approved: boolean;
-  /** 今日是否已领取该怪兽掉落奖励 */
   rewardClaimed: boolean;
-  /** 今日掉落的宝石记录 */
   droppedGems: GemType[];
 }
 
@@ -25,7 +22,6 @@ export interface ReadingBossState {
   tasks: HomeworkTask[];
   minutesCompleted: number;
   targetMinutes: number;
-  /** 是否已完成终极一击斩杀 */
   defeated: boolean;
   approved: boolean;
   rewardClaimed: boolean;
@@ -34,8 +30,21 @@ export interface ReadingBossState {
 
 export interface TodayState {
   date: string; // YYYY-MM-DD
+  seasonId: SeasonId;
+  isRestDay: boolean; // 请假免战日
   factions: Record<FactionId, FactionState>;
   readingBoss: ReadingBossState;
+}
+
+export interface DailyHistoryRecord {
+  date: string;
+  seasonId: SeasonId;
+  defeatedMonsters: number;
+  bossCleared: boolean;
+  readingMinutes: number;
+  coinsEarned: number;
+  isRestDay: boolean;
+  shieldUsed: boolean;
 }
 
 export interface GemBag {
@@ -43,6 +52,12 @@ export interface GemBag {
   blue: number;
   red: number;
   pink: number;
+}
+
+export interface PetProgress {
+  level: 1 | 2 | 3;
+  exp: number;
+  feedsCount: number;
 }
 
 export interface HeroProfile {
@@ -59,6 +74,14 @@ export interface HeroProfile {
   equippedPet: string;
   unlockedItems: string[];
   gemBag: GemBag;
+  /** 置顶大心愿 ID */
+  pinnedRewardId: string | null;
+  /** 连胜保护卡数量 */
+  streakShields: number;
+  /** 宠物小饼干数量 */
+  petSnacks: number;
+  /** 各宠物养成进化进度 */
+  petProgress: Record<string, PetProgress>;
 }
 
 export interface RealReward {
@@ -96,11 +119,21 @@ export interface BestiaryEntry {
   monsterId: MonsterId;
   defeatedCount: number;
   firstDefeatedAt: string | null;
+  /** 按赛季记录击败次数 */
+  seasonCounts?: Partial<Record<SeasonId, number>>;
 }
 
 export interface TemplatesConfig {
   weekday: Record<MonsterId, string[]>;
   weekend: Record<MonsterId, string[]>;
+}
+
+export interface CloudSyncConfig {
+  enabled: boolean;
+  supabaseUrl: string;
+  supabaseAnonKey: string;
+  familyCode: string;
+  lastSyncedAt: string | null;
 }
 
 export interface GameSettings {
@@ -109,6 +142,9 @@ export interface GameSettings {
   soundEnabled: boolean;
   readingTargetMinutes: number;
   lockChildTaskEdit: boolean;
+  /** auto 按周自动轮换，或手动指定赛季 */
+  seasonMode: 'auto' | SeasonId;
+  cloudSync: CloudSyncConfig;
 }
 
 export interface AuditLogEntry {
@@ -119,10 +155,12 @@ export interface AuditLogEntry {
 
 export interface GameState {
   version: string;
+  updatedAt: number;
   profile: HeroProfile;
   settings: GameSettings;
   templates: TemplatesConfig;
   todayState: TodayState;
+  dailyHistory: DailyHistoryRecord[];
   shop: {
     realRewards: RealReward[];
     vouchers: Voucher[];
@@ -139,4 +177,5 @@ export interface BattleRewardPopup {
   expGained: number;
   isBoss: boolean;
   waitingApproval?: boolean;
+  bonusLabel?: string;
 }

@@ -1,12 +1,16 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import type {
   BattleRewardPopup,
+  CloudSyncConfig,
+  DailyHistoryRecord,
   FactionId,
   GameState,
   GemType,
   HomeworkTask,
   MonsterId,
+  PetProgress,
   RealReward,
+  SeasonId,
   TemplatesConfig,
   TodayState,
 } from '../types';
@@ -15,11 +19,18 @@ import {
   DEFAULT_TEMPLATES,
   GEM_CONFIG,
   MONSTER_META,
+  PET_EVOLUTIONS,
+  PET_SNACK_COST,
+  QUALITY_BONUSES,
+  STREAK_SHIELD_COST,
   VIRTUAL_SHOP_ITEMS,
+  getAutoSeasonForDate,
   getExpForNextLevel,
+  getSeasonalMonsterName,
   rollMonsterGems,
 } from '../data/gameConfig';
 import { sound } from '../utils/sound';
+import { pullStateFromCloud, pushStateToCloud } from '../utils/cloudSync';
 
 const STORAGE_KEY = 'homework_monster_adventure_v1';
 
@@ -52,10 +63,15 @@ function makeTasksFromTitles(titles: string[], prefix: string): HomeworkTask[] {
   }));
 }
 
+function resolveSeason(dateStr: string, seasonMode: 'auto' | SeasonId): SeasonId {
+  return seasonMode === 'auto' ? getAutoSeasonForDate(dateStr) : seasonMode;
+}
+
 export function createTodayState(
   dateStr: string,
   templates: TemplatesConfig,
-  readingTargetMinutes: number
+  readingTargetMinutes: number,
+  seasonId: SeasonId
 ): TodayState {
   const tpl = isWeekendDate(dateStr) ? templates.weekend : templates.weekday;
   const makeFaction = (fid: FactionId) => {
@@ -70,6 +86,8 @@ export function createTodayState(
   };
   return {
     date: dateStr,
+    seasonId,
+    isRestDay: false,
     factions: {
       chinese: makeFaction('chinese'),
       math: makeFaction('math'),
@@ -87,10 +105,22 @@ export function createTodayState(
   };
 }
 
+function createDefaultCloudSync(): CloudSyncConfig {
+  return {
+    enabled: false,
+    supabaseUrl: '',
+    supabaseAnonKey: '',
+    familyCode: '',
+    lastSyncedAt: null,
+  };
+}
+
 export function createInitialState(): GameState {
   const today = getTodayDateStr();
+  const seasonId = getAutoSeasonForDate(today);
   return {
-    version: '1.0.0',
+    version: '2.0.0',
+    updatedAt: Date.now(),
     profile: {
       heroName: '作业小勇士',
       avatarId: 'hero_knight',
@@ -105,6 +135,10 @@ export function createInitialState(): GameState {
       equippedPet: 'pet_none',
       unlockedItems: ['wood_sword', 'skin_default', 'pet_none'],
       gemBag: { green: 0, blue: 0, red: 0, pink: 0 },
+      pinnedRewardId: 'rw_toy',
+      streakShields: 1, // 初始赠送 1 张连胜保护卡
+      petSnacks: 1, // 初始赠送 1 块宠物小饼干
+      petProgress: {},
     },
     settings: {
       parentPin: '1234',
@@ -112,21 +146,106 @@ export function createInitialState(): GameState {
       soundEnabled: true,
       readingTargetMinutes: 20,
       lockChildTaskEdit: false,
+      seasonMode: 'auto',
+      cloudSync: createDefaultCloudSync(),
     },
     templates: DEFAULT_TEMPLATES,
-    todayState: createTodayState(today, DEFAULT_TEMPLATES, 20),
+    todayState: createTodayState(today, DEFAULT_TEMPLATES, 20, seasonId),
+    dailyHistory: [],
     shop: {
       realRewards: DEFAULT_REAL_REWARDS,
       vouchers: [],
     },
     bestiary: {
-      chinese: { monsterId: 'chinese', defeatedCount: 0, firstDefeatedAt: null },
-      math: { monsterId: 'math', defeatedCount: 0, firstDefeatedAt: null },
-      english: { monsterId: 'english', defeatedCount: 0, firstDefeatedAt: null },
-      reading: { monsterId: 'reading', defeatedCount: 0, firstDefeatedAt: null },
+      chinese: { monsterId: 'chinese', defeatedCount: 0, firstDefeatedAt: null, seasonCounts: {} },
+      math: { monsterId: 'math', defeatedCount: 0, firstDefeatedAt: null, seasonCounts: {} },
+      english: { monsterId: 'english', defeatedCount: 0, firstDefeatedAt: null, seasonCounts: {} },
+      reading: { monsterId: 'reading', defeatedCount: 0, firstDefeatedAt: null, seasonCounts: {} },
     },
     unlockedAchievements: [],
     auditLogs: [],
+  };
+}
+
+/** 兼容升级 v1.0 老存档至 v2.0 */
+function migrateState(raw: Partial<GameState>): GameState {
+  const base = createInitialState();
+  const today = getTodayDateStr();
+  const seasonMode = raw.settings?.seasonMode || 'auto';
+  const defaultSeason = resolveSeason(raw.todayState?.date || today, seasonMode);
+
+  const merged: GameState = {
+    ...base,
+    ...raw,
+    version: '2.0.0',
+    updatedAt: raw.updatedAt || Date.now(),
+    profile: {
+      ...base.profile,
+      ...(raw.profile || {}),
+      pinnedRewardId:
+        raw.profile && 'pinnedRewardId' in raw.profile
+          ? raw.profile.pinnedRewardId ?? null
+          : base.profile.pinnedRewardId,
+      streakShields: raw.profile?.streakShields ?? base.profile.streakShields,
+      petSnacks: raw.profile?.petSnacks ?? base.profile.petSnacks,
+      petProgress: raw.profile?.petProgress || {},
+    },
+    settings: {
+      ...base.settings,
+      ...(raw.settings || {}),
+      seasonMode,
+      cloudSync: {
+        ...createDefaultCloudSync(),
+        ...(raw.settings?.cloudSync || {}),
+      },
+    },
+    todayState: raw.todayState
+      ? {
+          ...raw.todayState,
+          seasonId: raw.todayState.seasonId || defaultSeason,
+          isRestDay: raw.todayState.isRestDay ?? false,
+        }
+      : base.todayState,
+    dailyHistory: Array.isArray(raw.dailyHistory) ? raw.dailyHistory : [],
+    shop: {
+      realRewards: raw.shop?.realRewards || base.shop.realRewards,
+      vouchers: raw.shop?.vouchers || [],
+    },
+    bestiary: {
+      chinese: { ...base.bestiary.chinese, ...(raw.bestiary?.chinese || {}) },
+      math: { ...base.bestiary.math, ...(raw.bestiary?.math || {}) },
+      english: { ...base.bestiary.english, ...(raw.bestiary?.english || {}) },
+      reading: { ...base.bestiary.reading, ...(raw.bestiary?.reading || {}) },
+    },
+    unlockedAchievements: raw.unlockedAchievements || [],
+    auditLogs: raw.auditLogs || [],
+  };
+  return merged;
+}
+
+function summarizeTodayToHistory(todayState: TodayState, shieldUsed: boolean): DailyHistoryRecord {
+  const f = todayState.factions;
+  const defeatedSmall = (['chinese', 'math', 'english'] as FactionId[]).filter(
+    (fid) => f[fid].tasks.length > 0 && f[fid].defeated
+  ).length;
+  const bossCleared = todayState.readingBoss.defeated;
+  const allGems: GemType[] = [
+    ...f.chinese.droppedGems,
+    ...f.math.droppedGems,
+    ...f.english.droppedGems,
+    ...todayState.readingBoss.droppedGems,
+  ];
+  const coinsEarned = allGems.reduce((s, g) => s + GEM_CONFIG[g].coins, 0);
+
+  return {
+    date: todayState.date,
+    seasonId: todayState.seasonId,
+    defeatedMonsters: defeatedSmall + (bossCleared ? 1 : 0),
+    bossCleared,
+    readingMinutes: todayState.readingBoss.minutesCompleted,
+    coinsEarned,
+    isRestDay: todayState.isRestDay,
+    shieldUsed,
   };
 }
 
@@ -152,10 +271,10 @@ function appendLog(state: GameState, message: string): GameState['auditLogs'] {
     timestamp: new Date().toLocaleString('zh-CN'),
     message,
   };
-  return [entry, ...state.auditLogs].slice(0, 60);
+  return [entry, ...state.auditLogs].slice(0, 80);
 }
 
-function checkAchievements(state: GameState, newGems: GemType[] = []): string[] {
+function checkAchievements(state: GameState, newGems: GemType[] = [], extra?: string[]): string[] {
   const unlocked = new Set(state.unlockedAchievements);
   const totalDefeats =
     state.bestiary.chinese.defeatedCount +
@@ -169,45 +288,116 @@ function checkAchievements(state: GameState, newGems: GemType[] = []): string[] 
   if (state.profile.totalCoinsEarned >= 100) unlocked.add('coin_100');
   if (state.profile.streakDays >= 3) unlocked.add('streak_3');
   if (state.profile.streakDays >= 7) unlocked.add('streak_7');
+  if (Object.values(state.profile.petProgress).some((p) => p.level >= 2)) {
+    unlocked.add('pet_evo');
+  }
+  extra?.forEach((a) => unlocked.add(a));
   return Array.from(unlocked);
 }
 
-function loadState(): GameState {
+function incrementBestiary(
+  bestiary: GameState['bestiary'],
+  monsterId: MonsterId,
+  date: string,
+  seasonId: SeasonId
+): GameState['bestiary'] {
+  const cur = bestiary[monsterId];
+  const prevSeasonCounts = cur.seasonCounts || {};
+  return {
+    ...bestiary,
+    [monsterId]: {
+      ...cur,
+      defeatedCount: cur.defeatedCount + 1,
+      firstDefeatedAt: cur.firstDefeatedAt || date,
+      seasonCounts: {
+        ...prevSeasonCounts,
+        [seasonId]: (prevSeasonCounts[seasonId] || 0) + 1,
+      },
+    },
+  };
+}
+
+function loadState(): { initial: GameState; shieldNotice: string | null } {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return createInitialState();
-    const parsed = JSON.parse(raw) as GameState;
-    if (!parsed || !parsed.profile || !parsed.todayState) return createInitialState();
+    const rawStr = localStorage.getItem(STORAGE_KEY);
+    if (!rawStr) return { initial: createInitialState(), shieldNotice: null };
+    const parsed = migrateState(JSON.parse(rawStr) as Partial<GameState>);
     const today = getTodayDateStr();
     if (parsed.todayState.date !== today) {
-      // 跨日自动重置：检查连胜是否断档
       const yesterday = getYesterdayDateStr(today);
-      const keepStreak = parsed.profile.lastClearedDate === yesterday;
-      const nextStreak = keepStreak ? parsed.profile.streakDays : 0;
-      return {
+      const clearedYesterday = parsed.profile.lastClearedDate === yesterday;
+      const wasRestDay = parsed.todayState.isRestDay && parsed.todayState.date === yesterday;
+
+      let nextStreak = parsed.profile.streakDays;
+      let nextShields = parsed.profile.streakShields;
+      let shieldUsed = false;
+      let shieldNotice: string | null = null;
+
+      if (clearedYesterday || wasRestDay) {
+        // 正常保持连胜
+        if (wasRestDay) {
+          shieldNotice = '🌿 昨日开启了请假免战牌，连胜纪录已安全保留！';
+        }
+      } else if (parsed.profile.streakDays > 0 && nextShields > 0) {
+        // 自动消耗 1 张连胜保护卡保住连胜
+        nextShields -= 1;
+        shieldUsed = true;
+        shieldNotice = `🛡️ 自动消耗了 1 张连胜保护卡，成功保住了 ${parsed.profile.streakDays} 天连胜纪录！`;
+      } else {
+        nextStreak = 0;
+      }
+
+      // 将上一日写入历史战报
+      const histRecord = summarizeTodayToHistory(parsed.todayState, shieldUsed);
+      const nextHistory = [
+        histRecord,
+        ...parsed.dailyHistory.filter((h) => h.date !== histRecord.date),
+      ].slice(0, 90);
+
+      const nextSeason = resolveSeason(today, parsed.settings.seasonMode);
+      const nextState: GameState = {
         ...parsed,
+        updatedAt: Date.now(),
         profile: {
           ...parsed.profile,
           streakDays: nextStreak,
+          streakShields: nextShields,
         },
+        dailyHistory: nextHistory,
         todayState: createTodayState(
           today,
           parsed.templates || DEFAULT_TEMPLATES,
-          parsed.settings?.readingTargetMinutes || 20
+          parsed.settings.readingTargetMinutes || 20,
+          nextSeason
         ),
+        auditLogs: shieldUsed
+          ? appendLog(parsed, `系统自动消耗 1 张连胜保护卡，保住 ${parsed.profile.streakDays} 天连胜`)
+          : parsed.auditLogs,
       };
+      return { initial: nextState, shieldNotice };
     }
-    return parsed;
+    return { initial: parsed, shieldNotice: null };
   } catch {
-    return createInitialState();
+    return { initial: createInitialState(), shieldNotice: null };
   }
 }
 
 export function useGameStore() {
-  const [state, setState] = useState<GameState>(() => loadState());
+  const loadedRef = useRef<{ initial: GameState; shieldNotice: string | null } | null>(null);
+  if (!loadedRef.current) {
+    loadedRef.current = loadState();
+  }
+
+  const [state, setState] = useState<GameState>(() => loadedRef.current!.initial);
   const [rewardPopup, setRewardPopup] = useState<BattleRewardPopup | null>(null);
   const [levelUpBanner, setLevelUpBanner] = useState<number | null>(null);
+  const [systemBanner, setSystemBanner] = useState<string | null>(() => loadedRef.current!.shieldNotice);
+  const [syncStatus, setSyncStatus] = useState<'idle' | 'syncing' | 'ok' | 'error'>('idle');
+  const [syncMessage, setSyncMessage] = useState<string>('');
 
+  const skipNextAutoPushRef = useRef(false);
+
+  // 本地持久化 + 启用云同步时的防抖自动上传
   useEffect(() => {
     sound.enabled = state.settings.soundEnabled;
     try {
@@ -215,228 +405,316 @@ export function useGameStore() {
     } catch {
       // ignore quota error
     }
+
+    if (state.settings.cloudSync.enabled && !skipNextAutoPushRef.current) {
+      const timer = window.setTimeout(async () => {
+        setSyncStatus('syncing');
+        const res = await pushStateToCloud(state.settings.cloudSync, state);
+        if (res.ok) {
+          setSyncStatus('ok');
+          setSyncMessage(`已自动同步 (${new Date().toLocaleTimeString('zh-CN')})`);
+        } else {
+          setSyncStatus('error');
+          setSyncMessage(res.error || '同步失败');
+        }
+      }, 1500);
+      return () => window.clearTimeout(timer);
+    }
+    skipNextAutoPushRef.current = false;
   }, [state]);
 
-  /** 计算三阵营是否全部击败（含0任务跳过） */
+  const mutate = useCallback((updater: (prev: GameState) => GameState) => {
+    setState((prev) => {
+      const next = updater(prev);
+      if (next === prev) return prev;
+      return { ...next, updatedAt: Date.now() };
+    });
+  }, []);
+
+  /** 手动/定时从云端拉取最新状态 */
+  const syncFromCloud = useCallback(async (forceOverwriteLocal = false): Promise<{ ok: boolean; msg: string }> => {
+    const cfg = state.settings.cloudSync;
+    if (!cfg.enabled) return { ok: false, msg: '尚未开启云端同步' };
+    setSyncStatus('syncing');
+    const res = await pullStateFromCloud(cfg);
+    if (!res.ok) {
+      setSyncStatus('error');
+      setSyncMessage(res.error || '拉取失败');
+      return { ok: false, msg: res.error || '拉取失败' };
+    }
+    if (res.notFound || !res.state) {
+      // 云端暂无存档，直接把本地推上去初始化
+      const pushRes = await pushStateToCloud(cfg, state);
+      if (pushRes.ok) {
+        setSyncStatus('ok');
+        setSyncMessage('已将本机存档上传至云端');
+        return { ok: true, msg: '云端尚无数据，已将本机存档初始化上传！' };
+      }
+      setSyncStatus('error');
+      return { ok: false, msg: pushRes.error || '上传失败' };
+    }
+
+    const remoteTime = res.updatedAt || res.state.updatedAt || 0;
+    if (forceOverwriteLocal || remoteTime > state.updatedAt) {
+      skipNextAutoPushRef.current = true;
+      const migrated = migrateState(res.state);
+      migrated.settings.cloudSync = {
+        ...cfg,
+        lastSyncedAt: new Date().toLocaleTimeString('zh-CN'),
+      };
+      setState(migrated);
+      setSyncStatus('ok');
+      setSyncMessage(`已从云端更新 (${new Date().toLocaleTimeString('zh-CN')})`);
+      return { ok: true, msg: '已成功拉取最新云端存档！' };
+    }
+
+    // 本地比云端新，推送到云端
+    const pushRes = await pushStateToCloud(cfg, state);
+    if (pushRes.ok) {
+      setSyncStatus('ok');
+      setSyncMessage(`云端已是最新 (${new Date().toLocaleTimeString('zh-CN')})`);
+      return { ok: true, msg: '本机数据最新，已同步至云端！' };
+    }
+    setSyncStatus('error');
+    return { ok: false, msg: pushRes.error || '同步失败' };
+  }, [state]);
+
+  /** 自动每 35 秒静默拉取云端更新（方便家长手机布置后孩子平板自动刷新） */
+  useEffect(() => {
+    if (!state.settings.cloudSync.enabled) return;
+    const id = window.setInterval(() => {
+      syncFromCloud(false);
+    }, 35000);
+    return () => window.clearInterval(id);
+  }, [state.settings.cloudSync.enabled, syncFromCloud]);
+
   const allThreeFactionsCleared = (['chinese', 'math', 'english'] as FactionId[]).every((fid) => {
     const f = state.todayState.factions[fid];
     return f.tasks.length === 0 || (f.tasks.every((t) => t.done) && f.defeated);
   });
 
-  /** 计算阅读大 BOSS 进度 0~100 */
   const getReadingProgress = useCallback((today: TodayState): number => {
     const rb = today.readingBoss;
     const taskTotal = rb.tasks.length;
     const taskDone = rb.tasks.filter((t) => t.done).length;
     const timeRatio = rb.targetMinutes > 0 ? Math.min(1, rb.minutesCompleted / rb.targetMinutes) : 1;
-    if (taskTotal === 0) {
-      return Math.round(timeRatio * 100);
-    }
+    if (taskTotal === 0) return Math.round(timeRatio * 100);
     const taskRatio = taskDone / taskTotal;
-    // 兼顾计时器与阅读任务：任一达到100%即可满进度，或取较高值，让亲子使用最灵活
     return Math.round(Math.max(timeRatio, taskRatio) * 100);
   }, []);
 
   /** 勾选/取消某阵营任务 */
-  const toggleFactionTask = useCallback((factionId: FactionId, taskId: string): { attacked: boolean; defeatedNow: boolean } => {
-    const faction = state.todayState.factions[factionId];
-    const targetTask = faction.tasks.find((t) => t.id === taskId);
-    if (!targetTask) return { attacked: false, defeatedNow: false };
-    // 已经领过奖励的怪兽不允许孩子直接反勾选刷经验（需家长后台撤销）
-    if (faction.rewardClaimed && targetTask.done) return { attacked: false, defeatedNow: false };
+  const toggleFactionTask = useCallback(
+    (factionId: FactionId, taskId: string): { attacked: boolean; defeatedNow: boolean } => {
+      const faction = state.todayState.factions[factionId];
+      const targetTask = faction.tasks.find((t) => t.id === taskId);
+      if (!targetTask) return { attacked: false, defeatedNow: false };
+      if (faction.rewardClaimed && targetTask.done) return { attacked: false, defeatedNow: false };
 
-    const nextDone = !targetTask.done;
-    const nextTasks = faction.tasks.map((t) => (t.id === taskId ? { ...t, done: nextDone } : t));
-    const allDone = nextTasks.length > 0 && nextTasks.every((t) => t.done);
-    const attacked = nextDone;
-    const defeatedNow = nextDone && allDone && !faction.rewardClaimed;
+      const nextDone = !targetTask.done;
+      const nextTasks = faction.tasks.map((t) => (t.id === taskId ? { ...t, done: nextDone } : t));
+      const allDone = nextTasks.length > 0 && nextTasks.every((t) => t.done);
+      const attacked = nextDone;
+      const defeatedNow = nextDone && allDone && !faction.rewardClaimed;
 
-    // 在 setState 外部预先掷骰，避免 StrictMode 双重调用导致弹窗与背包宝石不一致
-    const rolledGems: GemType[] =
-      defeatedNow && !state.settings.requireParentApproval
-        ? rollMonsterGems(factionId, state.profile.streakDays)
-        : [];
+      const rolledGems: GemType[] =
+        defeatedNow && !state.settings.requireParentApproval
+          ? rollMonsterGems(factionId, state.profile.streakDays)
+          : [];
 
-    let leveledUpTo: number | null = null;
-    if (nextDone) {
-      let sim = addExpAndLevelUp(state.profile.level, state.profile.exp, 15);
-      if (defeatedNow && !state.settings.requireParentApproval) {
-        const sim2 = addExpAndLevelUp(sim.level, sim.exp, 30);
-        if (sim.leveledUp || sim2.leveledUp) leveledUpTo = sim2.level;
-      } else if (sim.leveledUp) {
-        leveledUpTo = sim.level;
-      }
-    }
-
-    setState((prev) => {
-      const curFaction = prev.todayState.factions[factionId];
-      if (curFaction.rewardClaimed && targetTask.done) return prev;
-      const updatedTasks = curFaction.tasks.map((t) => (t.id === taskId ? { ...t, done: nextDone } : t));
-      const nowAllDone = updatedTasks.length > 0 && updatedTasks.every((t) => t.done);
-
-      let nextProfile = { ...prev.profile, gemBag: { ...prev.profile.gemBag } };
-      let nextBestiary = { ...prev.bestiary };
-      let nextFaction = { ...curFaction, tasks: updatedTasks };
-
+      let leveledUpTo: number | null = null;
       if (nextDone) {
-        const expStep = addExpAndLevelUp(nextProfile.level, nextProfile.exp, 15);
-        nextProfile.level = expStep.level;
-        nextProfile.exp = expStep.exp;
-
-        if (nowAllDone && !curFaction.rewardClaimed) {
-          if (prev.settings.requireParentApproval) {
-            nextFaction = { ...nextFaction, defeated: false, approved: false };
-          } else {
-            rolledGems.forEach((g) => {
-              nextProfile.gemBag[g] += 1;
-            });
-            const expKill = addExpAndLevelUp(nextProfile.level, nextProfile.exp, 30);
-            nextProfile.level = expKill.level;
-            nextProfile.exp = expKill.exp;
-
-            nextFaction = {
-              ...nextFaction,
-              defeated: true,
-              approved: true,
-              rewardClaimed: true,
-              droppedGems: rolledGems,
-            };
-            const curB = nextBestiary[factionId];
-            nextBestiary[factionId] = {
-              ...curB,
-              defeatedCount: curB.defeatedCount + 1,
-              firstDefeatedAt: curB.firstDefeatedAt || prev.todayState.date,
-            };
-          }
+        const sim = addExpAndLevelUp(state.profile.level, state.profile.exp, 15);
+        if (defeatedNow && !state.settings.requireParentApproval) {
+          const sim2 = addExpAndLevelUp(sim.level, sim.exp, 30);
+          if (sim.leveledUp || sim2.leveledUp) leveledUpTo = sim2.level;
+        } else if (sim.leveledUp) {
+          leveledUpTo = sim.level;
         }
       }
 
-      const nextState: GameState = {
-        ...prev,
-        profile: nextProfile,
-        bestiary: nextBestiary,
-        todayState: {
-          ...prev.todayState,
-          factions: {
-            ...prev.todayState.factions,
-            [factionId]: nextFaction,
+      const seasonId = state.todayState.seasonId;
+      const monsterName = getSeasonalMonsterName(factionId, seasonId);
+
+      mutate((prev) => {
+        const curFaction = prev.todayState.factions[factionId];
+        if (curFaction.rewardClaimed && targetTask.done) return prev;
+        const updatedTasks = curFaction.tasks.map((t) =>
+          t.id === taskId ? { ...t, done: nextDone } : t
+        );
+        const nowAllDone = updatedTasks.length > 0 && updatedTasks.every((t) => t.done);
+
+        const nextProfile = { ...prev.profile, gemBag: { ...prev.profile.gemBag } };
+        let nextBestiary = prev.bestiary;
+        let nextFaction = { ...curFaction, tasks: updatedTasks };
+
+        if (nextDone) {
+          const expStep = addExpAndLevelUp(nextProfile.level, nextProfile.exp, 15);
+          nextProfile.level = expStep.level;
+          nextProfile.exp = expStep.exp;
+
+          if (nowAllDone && !curFaction.rewardClaimed) {
+            if (prev.settings.requireParentApproval) {
+              nextFaction = { ...nextFaction, defeated: false, approved: false };
+            } else {
+              rolledGems.forEach((g) => {
+                nextProfile.gemBag[g] += 1;
+              });
+              const expKill = addExpAndLevelUp(nextProfile.level, nextProfile.exp, 30);
+              nextProfile.level = expKill.level;
+              nextProfile.exp = expKill.exp;
+
+              nextFaction = {
+                ...nextFaction,
+                defeated: true,
+                approved: true,
+                rewardClaimed: true,
+                droppedGems: rolledGems,
+              };
+              nextBestiary = incrementBestiary(
+                prev.bestiary,
+                factionId,
+                prev.todayState.date,
+                prev.todayState.seasonId
+              );
+            }
+          }
+        }
+
+        const nextState: GameState = {
+          ...prev,
+          profile: nextProfile,
+          bestiary: nextBestiary,
+          todayState: {
+            ...prev.todayState,
+            factions: {
+              ...prev.todayState.factions,
+              [factionId]: nextFaction,
+            },
           },
-        },
-      };
-      nextState.unlockedAchievements = checkAchievements(nextState, rolledGems);
-      return nextState;
-    });
+        };
+        nextState.unlockedAchievements = checkAchievements(nextState, rolledGems);
+        return nextState;
+      });
 
-    if (defeatedNow) {
-      if (state.settings.requireParentApproval) {
-        setTimeout(() => {
-          setRewardPopup({
-            monsterId: factionId,
-            monsterName: MONSTER_META[factionId].name,
-            gems: [],
-            expGained: 15,
-            isBoss: false,
-            waitingApproval: true,
-          });
-        }, 320);
-      } else {
-        setTimeout(() => {
-          sound.playSoulOut();
-          setRewardPopup({
-            monsterId: factionId,
-            monsterName: MONSTER_META[factionId].name,
-            gems: rolledGems,
-            expGained: 45,
-            isBoss: false,
-          });
-        }, 320);
+      if (defeatedNow) {
+        if (state.settings.requireParentApproval) {
+          setTimeout(() => {
+            setRewardPopup({
+              monsterId: factionId,
+              monsterName,
+              gems: [],
+              expGained: 15,
+              isBoss: false,
+              waitingApproval: true,
+            });
+          }, 320);
+        } else {
+          setTimeout(() => {
+            sound.playSoulOut();
+            setRewardPopup({
+              monsterId: factionId,
+              monsterName,
+              gems: rolledGems,
+              expGained: 45,
+              isBoss: false,
+            });
+          }, 320);
+        }
       }
-    }
 
-    if (leveledUpTo !== null) {
-      const targetLv = leveledUpTo;
-      setTimeout(() => {
-        sound.playLevelUp();
-        setLevelUpBanner(targetLv);
-      }, 700);
-    }
+      if (leveledUpTo !== null) {
+        const targetLv = leveledUpTo;
+        setTimeout(() => {
+          sound.playLevelUp();
+          setLevelUpBanner(targetLv);
+        }, 700);
+      }
 
-    return { attacked, defeatedNow };
-  }, [state.todayState.factions, state.settings.requireParentApproval, state.profile.level, state.profile.exp, state.profile.streakDays]);
+      return { attacked, defeatedNow };
+    },
+    [
+      state.todayState.factions,
+      state.todayState.seasonId,
+      state.settings.requireParentApproval,
+      state.profile.level,
+      state.profile.exp,
+      state.profile.streakDays,
+      mutate,
+    ]
+  );
 
-  /** 勾选阅读大 BOSS 任务 */
-  const toggleReadingTask = useCallback((taskId: string) => {
-    const rb = state.todayState.readingBoss;
-    const target = rb.tasks.find((t) => t.id === taskId);
-    if (!target || (rb.rewardClaimed && target.done)) return;
-    const nextDone = !target.done;
-    let leveledUpTo: number | null = null;
-    if (nextDone) {
-      sound.playAttack();
-      const sim = addExpAndLevelUp(state.profile.level, state.profile.exp, 15);
-      if (sim.leveledUp) leveledUpTo = sim.level;
-    }
-
-    setState((prev) => {
-      const curRb = prev.todayState.readingBoss;
-      const nextTasks = curRb.tasks.map((t) => (t.id === taskId ? { ...t, done: nextDone } : t));
-      let nextProfile = { ...prev.profile };
+  const toggleReadingTask = useCallback(
+    (taskId: string) => {
+      const rb = state.todayState.readingBoss;
+      const target = rb.tasks.find((t) => t.id === taskId);
+      if (!target || (rb.rewardClaimed && target.done)) return;
+      const nextDone = !target.done;
+      let leveledUpTo: number | null = null;
       if (nextDone) {
-        const expStep = addExpAndLevelUp(nextProfile.level, nextProfile.exp, 15);
-        nextProfile.level = expStep.level;
-        nextProfile.exp = expStep.exp;
+        sound.playAttack();
+        const sim = addExpAndLevelUp(state.profile.level, state.profile.exp, 15);
+        if (sim.leveledUp) leveledUpTo = sim.level;
       }
-      return {
-        ...prev,
-        profile: nextProfile,
-        todayState: {
-          ...prev.todayState,
-          readingBoss: {
-            ...curRb,
-            tasks: nextTasks,
+
+      mutate((prev) => {
+        const curRb = prev.todayState.readingBoss;
+        const nextTasks = curRb.tasks.map((t) => (t.id === taskId ? { ...t, done: nextDone } : t));
+        const nextProfile = { ...prev.profile };
+        if (nextDone) {
+          const expStep = addExpAndLevelUp(nextProfile.level, nextProfile.exp, 15);
+          nextProfile.level = expStep.level;
+          nextProfile.exp = expStep.exp;
+        }
+        return {
+          ...prev,
+          profile: nextProfile,
+          todayState: {
+            ...prev.todayState,
+            readingBoss: { ...curRb, tasks: nextTasks },
           },
-        },
-      };
-    });
+        };
+      });
 
-    if (leveledUpTo !== null) {
-      const targetLv = leveledUpTo;
-      setTimeout(() => {
-        sound.playLevelUp();
-        setLevelUpBanner(targetLv);
-      }, 500);
-    }
-  }, [state.todayState.readingBoss, state.profile.level, state.profile.exp]);
+      if (leveledUpTo !== null) {
+        const targetLv = leveledUpTo;
+        setTimeout(() => {
+          sound.playLevelUp();
+          setLevelUpBanner(targetLv);
+        }, 500);
+      }
+    },
+    [state.todayState.readingBoss, state.profile.level, state.profile.exp, mutate]
+  );
 
-  /** 增加阅读分钟数（来自内置阅读计时器或快捷打卡） */
-  const addReadingMinutes = useCallback((minutes: number) => {
-    setState((prev) => {
-      const rb = prev.todayState.readingBoss;
-      const nextMin = Math.min(rb.targetMinutes, rb.minutesCompleted + minutes);
-      if (nextMin === rb.minutesCompleted) return prev;
-      return {
-        ...prev,
-        todayState: {
-          ...prev.todayState,
-          readingBoss: {
-            ...rb,
-            minutesCompleted: nextMin,
+  const addReadingMinutes = useCallback(
+    (minutes: number) => {
+      mutate((prev) => {
+        const rb = prev.todayState.readingBoss;
+        const nextMin = Math.min(rb.targetMinutes, rb.minutesCompleted + minutes);
+        if (nextMin === rb.minutesCompleted) return prev;
+        return {
+          ...prev,
+          todayState: {
+            ...prev.todayState,
+            readingBoss: { ...rb, minutesCompleted: nextMin },
           },
-        },
-      };
-    });
-  }, []);
+        };
+      });
+    },
+    [mutate]
+  );
 
-  /** 触发阅读大 BOSS 终极一击 */
   const unleashBossFinisher = useCallback(() => {
     const rb = state.todayState.readingBoss;
     if (rb.rewardClaimed) return;
+    const bossName = getSeasonalMonsterName('reading', state.todayState.seasonId);
 
     if (state.settings.requireParentApproval) {
       setTimeout(() => {
         setRewardPopup({
           monsterId: 'reading',
-          monsterName: MONSTER_META.reading.name,
+          monsterName: bossName,
           gems: [],
           expGained: 0,
           isBoss: true,
@@ -449,11 +727,10 @@ export function useGameStore() {
     const today = state.todayState.date;
     const alreadyClearedToday = state.profile.lastClearedDate === today;
     const nextStreak = alreadyClearedToday ? state.profile.streakDays : state.profile.streakDays + 1;
-    // 在 setState 外部预先掷骰，保证弹窗展示与实际到账 100% 一致
     const droppedGems = rollMonsterGems('reading', nextStreak);
     const expSim = addExpAndLevelUp(state.profile.level, state.profile.exp, 60);
 
-    setState((prev) => {
+    mutate((prev) => {
       const curRb = prev.todayState.readingBoss;
       if (curRb.rewardClaimed) return prev;
 
@@ -461,9 +738,7 @@ export function useGameStore() {
       droppedGems.forEach((g) => {
         nextBag[g] += 1;
       });
-
       const expRes = addExpAndLevelUp(prev.profile.level, prev.profile.exp, 60);
-      const curB = prev.bestiary.reading;
 
       const nextState: GameState = {
         ...prev,
@@ -475,14 +750,7 @@ export function useGameStore() {
           lastClearedDate: today,
           gemBag: nextBag,
         },
-        bestiary: {
-          ...prev.bestiary,
-          reading: {
-            ...curB,
-            defeatedCount: curB.defeatedCount + 1,
-            firstDefeatedAt: curB.firstDefeatedAt || today,
-          },
-        },
+        bestiary: incrementBestiary(prev.bestiary, 'reading', today, prev.todayState.seasonId),
         todayState: {
           ...prev.todayState,
           readingBoss: {
@@ -502,7 +770,7 @@ export function useGameStore() {
       sound.playBossDefeat();
       setRewardPopup({
         monsterId: 'reading',
-        monsterName: MONSTER_META.reading.name,
+        monsterName: bossName,
         gems: droppedGems,
         expGained: 60,
         isBoss: true,
@@ -515,109 +783,124 @@ export function useGameStore() {
         setLevelUpBanner(expSim.level);
       }, 900);
     }
-  }, [state.todayState.readingBoss, state.todayState.date, state.settings.requireParentApproval, state.profile.lastClearedDate, state.profile.streakDays, state.profile.level, state.profile.exp]);
+  }, [
+    state.todayState.readingBoss,
+    state.todayState.date,
+    state.todayState.seasonId,
+    state.settings.requireParentApproval,
+    state.profile.lastClearedDate,
+    state.profile.streakDays,
+    state.profile.level,
+    state.profile.exp,
+    mutate,
+  ]);
 
-  /** 添加临时今日任务 */
-  const addTodayTask = useCallback((monsterId: MonsterId, title: string) => {
-    const clean = title.trim();
-    if (!clean) return;
-    setState((prev) => {
-      const newTask: HomeworkTask = {
-        id: `${monsterId}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-        title: clean,
-        done: false,
-      };
-      if (monsterId === 'reading') {
+  const addTodayTask = useCallback(
+    (monsterId: MonsterId, title: string) => {
+      const clean = title.trim();
+      if (!clean) return;
+      mutate((prev) => {
+        const newTask: HomeworkTask = {
+          id: `${monsterId}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          title: clean,
+          done: false,
+        };
+        if (monsterId === 'reading') {
+          return {
+            ...prev,
+            todayState: {
+              ...prev.todayState,
+              readingBoss: {
+                ...prev.todayState.readingBoss,
+                tasks: [...prev.todayState.readingBoss.tasks, newTask],
+              },
+            },
+          };
+        }
+        const f = prev.todayState.factions[monsterId];
         return {
           ...prev,
           todayState: {
             ...prev.todayState,
-            readingBoss: {
-              ...prev.todayState.readingBoss,
-              tasks: [...prev.todayState.readingBoss.tasks, newTask],
+            factions: {
+              ...prev.todayState.factions,
+              [monsterId]: {
+                ...f,
+                tasks: [...f.tasks, newTask],
+                defeated: f.rewardClaimed ? f.defeated : false,
+              },
             },
           },
         };
-      }
-      const f = prev.todayState.factions[monsterId];
-      return {
-        ...prev,
-        todayState: {
-          ...prev.todayState,
-          factions: {
-            ...prev.todayState.factions,
-            [monsterId]: {
-              ...f,
-              tasks: [...f.tasks, newTask],
-              defeated: f.rewardClaimed ? f.defeated : false,
-            },
-          },
-        },
-      };
-    });
-  }, []);
+      });
+    },
+    [mutate]
+  );
 
-  /** 删除今日任务 */
-  const removeTodayTask = useCallback((monsterId: MonsterId, taskId: string) => {
-    setState((prev) => {
-      if (monsterId === 'reading') {
+  const removeTodayTask = useCallback(
+    (monsterId: MonsterId, taskId: string) => {
+      mutate((prev) => {
+        if (monsterId === 'reading') {
+          return {
+            ...prev,
+            todayState: {
+              ...prev.todayState,
+              readingBoss: {
+                ...prev.todayState.readingBoss,
+                tasks: prev.todayState.readingBoss.tasks.filter((t) => t.id !== taskId),
+              },
+            },
+          };
+        }
+        const f = prev.todayState.factions[monsterId];
+        if (f.rewardClaimed) return prev;
+        const remaining = f.tasks.filter((t) => t.id !== taskId);
         return {
           ...prev,
           todayState: {
             ...prev.todayState,
-            readingBoss: {
-              ...prev.todayState.readingBoss,
-              tasks: prev.todayState.readingBoss.tasks.filter((t) => t.id !== taskId),
+            factions: {
+              ...prev.todayState.factions,
+              [monsterId]: {
+                ...f,
+                tasks: remaining,
+                defeated: remaining.length === 0,
+              },
             },
           },
         };
-      }
-      const f = prev.todayState.factions[monsterId];
-      if (f.rewardClaimed) return prev;
-      const remaining = f.tasks.filter((t) => t.id !== taskId);
-      return {
-        ...prev,
-        todayState: {
-          ...prev.todayState,
-          factions: {
-            ...prev.todayState.factions,
-            [monsterId]: {
-              ...f,
-              tasks: remaining,
-              defeated: remaining.length === 0,
+      });
+    },
+    [mutate]
+  );
+
+  const exchangeOneGem = useCallback(
+    (gemType: GemType): number => {
+      if (state.profile.gemBag[gemType] <= 0) return 0;
+      const earned = GEM_CONFIG[gemType].coins;
+      sound.playCoin();
+      mutate((prev) => {
+        if (prev.profile.gemBag[gemType] <= 0) return prev;
+        const nextState: GameState = {
+          ...prev,
+          profile: {
+            ...prev.profile,
+            coins: prev.profile.coins + earned,
+            totalCoinsEarned: prev.profile.totalCoinsEarned + earned,
+            gemBag: {
+              ...prev.profile.gemBag,
+              [gemType]: prev.profile.gemBag[gemType] - 1,
             },
           },
-        },
-      };
-    });
-  }, []);
+        };
+        nextState.unlockedAchievements = checkAchievements(nextState);
+        return nextState;
+      });
+      return earned;
+    },
+    [state.profile.gemBag, mutate]
+  );
 
-  /** 单颗宝石兑换金币 */
-  const exchangeOneGem = useCallback((gemType: GemType): number => {
-    let earned = 0;
-    setState((prev) => {
-      if (prev.profile.gemBag[gemType] <= 0) return prev;
-      earned = GEM_CONFIG[gemType].coins;
-      const nextState: GameState = {
-        ...prev,
-        profile: {
-          ...prev.profile,
-          coins: prev.profile.coins + earned,
-          totalCoinsEarned: prev.profile.totalCoinsEarned + earned,
-          gemBag: {
-            ...prev.profile.gemBag,
-            [gemType]: prev.profile.gemBag[gemType] - 1,
-          },
-        },
-      };
-      nextState.unlockedAchievements = checkAchievements(nextState);
-      return nextState;
-    });
-    if (earned > 0) sound.playCoin();
-    return earned;
-  }, []);
-
-  /** 一键兑换全部宝石，返回算式与总金币 */
   const exchangeAllGems = useCallback((): { totalCoins: number; formula: string } => {
     const bag = state.profile.gemBag;
     const parts: string[] = [];
@@ -633,7 +916,7 @@ export function useGameStore() {
     if (total === 0) return { totalCoins: 0, formula: '' };
 
     sound.playCoin();
-    setState((prev) => {
+    mutate((prev) => {
       const nextState: GameState = {
         ...prev,
         profile: {
@@ -647,298 +930,496 @@ export function useGameStore() {
       return nextState;
     });
     return { totalCoins: total, formula: `${parts.join(' + ')} = ${total} 金币！` };
-  }, [state.profile.gemBag]);
+  }, [state.profile.gemBag, mutate]);
 
-  /** 兑换现实心愿 */
-  const redeemRealReward = useCallback((rewardId: string): boolean => {
-    const target = state.shop.realRewards.find((r) => r.id === rewardId);
-    if (!target || state.profile.coins < target.cost) return false;
-    sound.playCoin();
-    setState((prev) => {
-      const item = prev.shop.realRewards.find((r) => r.id === rewardId);
-      if (!item || prev.profile.coins < item.cost) return prev;
-      const voucher = {
-        id: `V-${Date.now().toString().slice(-6)}`,
-        rewardId: item.id,
-        rewardTitle: item.title,
-        emoji: item.emoji,
-        cost: item.cost,
-        redeemedAt: new Date().toLocaleString('zh-CN'),
-        used: false,
-      };
-      return {
-        ...prev,
-        profile: {
-          ...prev.profile,
-          coins: prev.profile.coins - item.cost,
-        },
-        shop: {
-          ...prev.shop,
-          vouchers: [voucher, ...prev.shop.vouchers],
-        },
-        auditLogs: appendLog(prev, `孩子兑换了现实心愿「${item.title}」（-${item.cost}金币）`),
-      };
-    });
-    return true;
-  }, [state.profile.coins, state.shop.realRewards]);
-
-  /** 购买或穿戴游戏内虚拟物品 */
-  const buyOrEquipVirtualItem = useCallback((itemId: string): { ok: boolean; msg: string } => {
-    const item = VIRTUAL_SHOP_ITEMS.find((i) => i.id === itemId);
-    if (!item) return { ok: false, msg: '物品不存在' };
-    const owned = state.profile.unlockedItems.includes(itemId);
-
-    if (!owned) {
-      if (state.profile.level < item.minLevel) {
-        return { ok: false, msg: `需要达到 Lv.${item.minLevel} 才能解锁` };
-      }
-      if (state.profile.coins < item.cost) {
-        return { ok: false, msg: '金币还不够哦，多打怪攒宝石吧！' };
-      }
-      sound.playCoin();
-    } else {
+  /** 置顶/取消置顶首页大心愿存钱罐目标 */
+  const pinRealReward = useCallback(
+    (rewardId: string | null) => {
       sound.playClick();
+      mutate((prev) => ({
+        ...prev,
+        profile: { ...prev.profile, pinnedRewardId: rewardId },
+      }));
+    },
+    [mutate]
+  );
+
+  const redeemRealReward = useCallback(
+    (rewardId: string): boolean => {
+      const target = state.shop.realRewards.find((r) => r.id === rewardId);
+      if (!target || state.profile.coins < target.cost) return false;
+      sound.playCoin();
+      mutate((prev) => {
+        const item = prev.shop.realRewards.find((r) => r.id === rewardId);
+        if (!item || prev.profile.coins < item.cost) return prev;
+        const voucher = {
+          id: `V-${Date.now().toString().slice(-6)}`,
+          rewardId: item.id,
+          rewardTitle: item.title,
+          emoji: item.emoji,
+          cost: item.cost,
+          redeemedAt: new Date().toLocaleString('zh-CN'),
+          used: false,
+        };
+        return {
+          ...prev,
+          profile: {
+            ...prev.profile,
+            coins: prev.profile.coins - item.cost,
+          },
+          shop: {
+            ...prev.shop,
+            vouchers: [voucher, ...prev.shop.vouchers],
+          },
+          auditLogs: appendLog(prev, `孩子兑换了现实心愿「${item.title}」（-${item.cost}金币）`),
+        };
+      });
+      return true;
+    },
+    [state.profile.coins, state.shop.realRewards, mutate]
+  );
+
+  const buyOrEquipVirtualItem = useCallback(
+    (itemId: string): { ok: boolean; msg: string } => {
+      const item = VIRTUAL_SHOP_ITEMS.find((i) => i.id === itemId);
+      if (!item) return { ok: false, msg: '物品不存在' };
+      const owned = state.profile.unlockedItems.includes(itemId);
+
+      if (!owned) {
+        if (state.profile.level < item.minLevel) {
+          return { ok: false, msg: `需要达到 Lv.${item.minLevel} 才能解锁` };
+        }
+        if (state.profile.coins < item.cost) {
+          return { ok: false, msg: '金币还不够哦，多打怪攒宝石吧！' };
+        }
+        sound.playCoin();
+      } else {
+        sound.playClick();
+      }
+
+      mutate((prev) => {
+        const isOwned = prev.profile.unlockedItems.includes(itemId);
+        const nextCoins = isOwned ? prev.profile.coins : prev.profile.coins - item.cost;
+        const nextUnlocked = isOwned
+          ? prev.profile.unlockedItems
+          : [...prev.profile.unlockedItems, itemId];
+        const nextProfile = {
+          ...prev.profile,
+          coins: nextCoins,
+          unlockedItems: nextUnlocked,
+          petProgress: { ...prev.profile.petProgress },
+        };
+        if (item.category === 'weapon') nextProfile.equippedWeapon = itemId;
+        if (item.category === 'skin') nextProfile.equippedSkin = itemId;
+        if (item.category === 'pet') {
+          nextProfile.equippedPet = itemId;
+          if (itemId !== 'pet_none' && !nextProfile.petProgress[itemId]) {
+            nextProfile.petProgress[itemId] = { level: 1, exp: 0, feedsCount: 0 };
+          }
+        }
+        return { ...prev, profile: nextProfile };
+      });
+
+      return { ok: true, msg: owned ? `已穿戴「${item.name}」` : `成功购买并穿戴「${item.name}」！` };
+    },
+    [state.profile, mutate]
+  );
+
+  /** 购买连胜保护卡 */
+  const buyStreakShield = useCallback((): { ok: boolean; msg: string } => {
+    if (state.profile.coins < STREAK_SHIELD_COST) {
+      return { ok: false, msg: `金币不足，需要 ${STREAK_SHIELD_COST} 金币` };
     }
-
-    setState((prev) => {
-      const isOwned = prev.profile.unlockedItems.includes(itemId);
-      const nextCoins = isOwned ? prev.profile.coins : prev.profile.coins - item.cost;
-      const nextUnlocked = isOwned
-        ? prev.profile.unlockedItems
-        : [...prev.profile.unlockedItems, itemId];
-      const nextProfile = {
-        ...prev.profile,
-        coins: nextCoins,
-        unlockedItems: nextUnlocked,
-      };
-      if (item.category === 'weapon') nextProfile.equippedWeapon = itemId;
-      if (item.category === 'skin') nextProfile.equippedSkin = itemId;
-      if (item.category === 'pet') nextProfile.equippedPet = itemId;
-      return { ...prev, profile: nextProfile };
-    });
-
-    return { ok: true, msg: owned ? `已穿戴「${item.name}」` : `成功购买并穿戴「${item.name}」！` };
-  }, [state.profile]);
-
-  /** 更新英雄昵称与头像 */
-  const updateHeroIdentity = useCallback((heroName: string, avatarId: string) => {
-    setState((prev) => ({
+    sound.playCoin();
+    mutate((prev) => ({
       ...prev,
       profile: {
         ...prev.profile,
-        heroName: heroName.trim() || prev.profile.heroName,
-        avatarId,
+        coins: prev.profile.coins - STREAK_SHIELD_COST,
+        streakShields: prev.profile.streakShields + 1,
       },
+      auditLogs: appendLog(prev, `孩子购买了 1 张连胜保护卡（-${STREAK_SHIELD_COST}金币）`),
     }));
-  }, []);
+    return { ok: true, msg: '🛡️ 购买成功！获得 1 张连胜保护卡，生病或外出也能保住连胜！' };
+  }, [state.profile.coins, mutate]);
 
-  /** 切换静音 */
-  const toggleSound = useCallback(() => {
-    setState((prev) => ({
+  /** 购买宠物小饼干 */
+  const buyPetSnack = useCallback((): { ok: boolean; msg: string } => {
+    if (state.profile.coins < PET_SNACK_COST) {
+      return { ok: false, msg: `金币不足，需要 ${PET_SNACK_COST} 金币` };
+    }
+    sound.playCoin();
+    mutate((prev) => ({
       ...prev,
-      settings: {
-        ...prev.settings,
-        soundEnabled: !prev.settings.soundEnabled,
+      profile: {
+        ...prev.profile,
+        coins: prev.profile.coins - PET_SNACK_COST,
+        petSnacks: prev.profile.petSnacks + 1,
       },
     }));
-  }, []);
+    return { ok: true, msg: '🦴 买到 1 块宠物能量小饼干！快去【英雄与图鉴】喂给萌宠吧！' };
+  }, [state.profile.coins, mutate]);
+
+  /** 喂食当前出战萌宠并触发进化 */
+  const feedEquippedPet = useCallback((): { ok: boolean; evolved: boolean; msg: string } => {
+    const petId = state.profile.equippedPet;
+    if (!petId || petId === 'pet_none' || !PET_EVOLUTIONS[petId]) {
+      return { ok: false, evolved: false, msg: '请先在商店领养并出战一只小宠物哦！' };
+    }
+    if (state.profile.petSnacks <= 0) {
+      return { ok: false, evolved: false, msg: '没有小饼干啦，去商店花 5 金币买一块吧！' };
+    }
+    const cur: PetProgress = state.profile.petProgress[petId] || { level: 1, exp: 0, feedsCount: 0 };
+    if (cur.level >= 3) {
+      return { ok: false, evolved: false, msg: '你的萌宠已经是最高传说形态啦！' };
+    }
+
+    const evoDef = PET_EVOLUTIONS[petId][cur.level];
+    let nextExp = cur.exp + 15;
+    let nextLevel = cur.level;
+    let evolved = false;
+    if (nextExp >= evoDef.needExpToNext && cur.level < 3) {
+      nextExp -= evoDef.needExpToNext;
+      nextLevel = (cur.level + 1) as 1 | 2 | 3;
+      evolved = true;
+    }
+
+    if (evolved) {
+      sound.playLevelUp();
+    } else {
+      sound.playCoin();
+    }
+
+    const newEvoName = PET_EVOLUTIONS[petId][nextLevel].name;
+    mutate((prev) => {
+      const nextState: GameState = {
+        ...prev,
+        profile: {
+          ...prev.profile,
+          petSnacks: prev.profile.petSnacks - 1,
+          petProgress: {
+            ...prev.profile.petProgress,
+            [petId]: {
+              level: nextLevel,
+              exp: nextExp,
+              feedsCount: cur.feedsCount + 1,
+            },
+          },
+        },
+      };
+      nextState.unlockedAchievements = checkAchievements(nextState);
+      return nextState;
+    });
+
+    return {
+      ok: true,
+      evolved,
+      msg: evolved
+        ? `🎉 哇！萌宠成功进化为【${newEvoName}】，打怪助攻更强啦！`
+        : `😋 咔嚓咔嚓！宠物吃下小饼干，亲密经验 +15！`,
+    };
+  }, [state.profile.equippedPet, state.profile.petSnacks, state.profile.petProgress, mutate]);
+
+  const updateHeroIdentity = useCallback(
+    (heroName: string, avatarId: string) => {
+      mutate((prev) => ({
+        ...prev,
+        profile: {
+          ...prev.profile,
+          heroName: heroName.trim() || prev.profile.heroName,
+          avatarId,
+        },
+      }));
+    },
+    [mutate]
+  );
+
+  const toggleSound = useCallback(() => {
+    mutate((prev) => ({
+      ...prev,
+      settings: { ...prev.settings, soundEnabled: !prev.settings.soundEnabled },
+    }));
+  }, [mutate]);
 
   // ============ 家长后台操作 ============
 
-  const parentApproveMonster = useCallback((monsterId: MonsterId) => {
-    setState((prev) => {
-      if (monsterId === 'reading') {
-        const rb = prev.todayState.readingBoss;
-        if (rb.rewardClaimed) return prev;
-        const today = prev.todayState.date;
-        const nextStreak = prev.profile.lastClearedDate === today ? prev.profile.streakDays : prev.profile.streakDays + 1;
-        const droppedGems = rollMonsterGems('reading', nextStreak);
-        const nextBag = { ...prev.profile.gemBag };
-        droppedGems.forEach((g) => (nextBag[g] += 1));
-        const expRes = addExpAndLevelUp(prev.profile.level, prev.profile.exp, 60);
-        const curB = prev.bestiary.reading;
+  /** 家长颁发作业质量暴击奖 */
+  const parentGrantQualityBonus = useCallback(
+    (bonusId: 'neat' | 'perfect' | 'focused') => {
+      const def = QUALITY_BONUSES.find((q) => q.id === bonusId);
+      if (!def) return;
+      const expSim = addExpAndLevelUp(state.profile.level, state.profile.exp, def.exp);
+      mutate((prev) => {
+        const expRes = addExpAndLevelUp(prev.profile.level, prev.profile.exp, def.exp);
         const nextState: GameState = {
           ...prev,
           profile: {
             ...prev.profile,
             level: expRes.level,
             exp: expRes.exp,
-            streakDays: nextStreak,
-            lastClearedDate: today,
-            gemBag: nextBag,
-          },
-          bestiary: {
-            ...prev.bestiary,
-            reading: {
-              ...curB,
-              defeatedCount: curB.defeatedCount + 1,
-              firstDefeatedAt: curB.firstDefeatedAt || today,
+            gemBag: {
+              ...prev.profile.gemBag,
+              [def.gem]: prev.profile.gemBag[def.gem] + 1,
             },
           },
+          auditLogs: appendLog(prev, `家长颁发作业质量暴击「${def.label}」（${def.desc}）`),
+        };
+        nextState.unlockedAchievements = checkAchievements(nextState, [def.gem], ['quality_star']);
+        return nextState;
+      });
+      sound.playBossDefeat();
+      setRewardPopup({
+        monsterId: 'reading',
+        monsterName: `🌟 ${def.label}`,
+        gems: [def.gem],
+        expGained: def.exp,
+        isBoss: false,
+        bonusLabel: '爸爸妈妈为你点亮作业质量暴击！',
+      });
+      if (expSim.leveledUp) {
+        setTimeout(() => {
+          sound.playLevelUp();
+          setLevelUpBanner(expSim.level);
+        }, 800);
+      }
+    },
+    [state.profile.level, state.profile.exp, mutate]
+  );
+
+  /** 家长开启/关闭今日请假免战牌 */
+  const parentToggleRestDay = useCallback(() => {
+    mutate((prev) => {
+      const nextRest = !prev.todayState.isRestDay;
+      return {
+        ...prev,
+        todayState: { ...prev.todayState, isRestDay: nextRest },
+        auditLogs: appendLog(
+          prev,
+          nextRest ? '家长开启了「今日请假免战牌」，连胜纪录受保护' : '家长取消了今日请假免战牌'
+        ),
+      };
+    });
+  }, [mutate]);
+
+  /** 家长赠送连胜保护卡 */
+  const parentGrantShield = useCallback(() => {
+    mutate((prev) => ({
+      ...prev,
+      profile: { ...prev.profile, streakShields: prev.profile.streakShields + 1 },
+      auditLogs: appendLog(prev, '家长赠送了 1 张连胜保护卡'),
+    }));
+  }, [mutate]);
+
+  const parentApproveMonster = useCallback(
+    (monsterId: MonsterId) => {
+      const droppedGems = rollMonsterGems(monsterId, state.profile.streakDays);
+      mutate((prev) => {
+        if (monsterId === 'reading') {
+          const rb = prev.todayState.readingBoss;
+          if (rb.rewardClaimed) return prev;
+          const today = prev.todayState.date;
+          const nextStreak =
+            prev.profile.lastClearedDate === today ? prev.profile.streakDays : prev.profile.streakDays + 1;
+          const nextBag = { ...prev.profile.gemBag };
+          droppedGems.forEach((g) => (nextBag[g] += 1));
+          const expRes = addExpAndLevelUp(prev.profile.level, prev.profile.exp, 60);
+          const nextState: GameState = {
+            ...prev,
+            profile: {
+              ...prev.profile,
+              level: expRes.level,
+              exp: expRes.exp,
+              streakDays: nextStreak,
+              lastClearedDate: today,
+              gemBag: nextBag,
+            },
+            bestiary: incrementBestiary(prev.bestiary, 'reading', today, prev.todayState.seasonId),
+            todayState: {
+              ...prev.todayState,
+              readingBoss: { ...rb, defeated: true, approved: true, rewardClaimed: true, droppedGems },
+            },
+            auditLogs: appendLog(prev, '家长验收通过了「阅读大 BOSS」，已结算宝石与经验'),
+          };
+          nextState.unlockedAchievements = checkAchievements(nextState, droppedGems);
+          return nextState;
+        }
+
+        const f = prev.todayState.factions[monsterId];
+        if (f.rewardClaimed) return prev;
+        const nextBag = { ...prev.profile.gemBag };
+        droppedGems.forEach((g) => (nextBag[g] += 1));
+        const expRes = addExpAndLevelUp(prev.profile.level, prev.profile.exp, 30);
+        const nextState: GameState = {
+          ...prev,
+          profile: { ...prev.profile, level: expRes.level, exp: expRes.exp, gemBag: nextBag },
+          bestiary: incrementBestiary(
+            prev.bestiary,
+            monsterId,
+            prev.todayState.date,
+            prev.todayState.seasonId
+          ),
           todayState: {
             ...prev.todayState,
-            readingBoss: { ...rb, defeated: true, approved: true, rewardClaimed: true, droppedGems },
+            factions: {
+              ...prev.todayState.factions,
+              [monsterId]: { ...f, defeated: true, approved: true, rewardClaimed: true, droppedGems },
+            },
           },
-          auditLogs: appendLog(prev, '家长验收通过了「阅读大 BOSS」，已结算宝石与经验'),
+          auditLogs: appendLog(prev, `家长验收通过了「${MONSTER_META[monsterId].name}」，已结算宝石`),
         };
         nextState.unlockedAchievements = checkAchievements(nextState, droppedGems);
-        sound.playBossDefeat();
         return nextState;
-      }
+      });
+      if (monsterId === 'reading') sound.playBossDefeat();
+      else sound.playSoulOut();
+    },
+    [state.profile.streakDays, mutate]
+  );
 
-      const f = prev.todayState.factions[monsterId];
-      if (f.rewardClaimed) return prev;
-      const droppedGems = rollMonsterGems(monsterId, prev.profile.streakDays);
-      const nextBag = { ...prev.profile.gemBag };
-      droppedGems.forEach((g) => (nextBag[g] += 1));
-      const expRes = addExpAndLevelUp(prev.profile.level, prev.profile.exp, 30);
-      const curB = prev.bestiary[monsterId];
-      const nextState: GameState = {
-        ...prev,
-        profile: { ...prev.profile, level: expRes.level, exp: expRes.exp, gemBag: nextBag },
-        bestiary: {
-          ...prev.bestiary,
-          [monsterId]: {
-            ...curB,
-            defeatedCount: curB.defeatedCount + 1,
-            firstDefeatedAt: curB.firstDefeatedAt || prev.todayState.date,
-          },
-        },
-        todayState: {
-          ...prev.todayState,
-          factions: {
-            ...prev.todayState.factions,
-            [monsterId]: { ...f, defeated: true, approved: true, rewardClaimed: true, droppedGems },
-          },
-        },
-        auditLogs: appendLog(prev, `家长验收通过了「${MONSTER_META[monsterId].name}」，已结算宝石`),
-      };
-      nextState.unlockedAchievements = checkAchievements(nextState, droppedGems);
-      sound.playSoulOut();
-      return nextState;
-    });
-  }, []);
-
-  const parentRevokeTodayMonster = useCallback((monsterId: MonsterId) => {
-    setState((prev) => {
-      if (monsterId === 'reading') {
-        const rb = prev.todayState.readingBoss;
+  const parentRevokeTodayMonster = useCallback(
+    (monsterId: MonsterId) => {
+      mutate((prev) => {
+        if (monsterId === 'reading') {
+          const rb = prev.todayState.readingBoss;
+          return {
+            ...prev,
+            todayState: {
+              ...prev.todayState,
+              readingBoss: {
+                ...rb,
+                minutesCompleted: 0,
+                tasks: rb.tasks.map((t) => ({ ...t, done: false })),
+                defeated: false,
+                approved: false,
+                rewardClaimed: false,
+                droppedGems: [],
+              },
+            },
+            auditLogs: appendLog(prev, '家长重置了今日「阅读大 BOSS」进度'),
+          };
+        }
+        const f = prev.todayState.factions[monsterId];
         return {
           ...prev,
           todayState: {
             ...prev.todayState,
-            readingBoss: {
-              ...rb,
-              minutesCompleted: 0,
-              tasks: rb.tasks.map((t) => ({ ...t, done: false })),
-              defeated: false,
-              approved: false,
-              rewardClaimed: false,
-              droppedGems: [],
-            },
-          },
-          auditLogs: appendLog(prev, '家长重置了今日「阅读大 BOSS」进度'),
-        };
-      }
-      const f = prev.todayState.factions[monsterId];
-      return {
-        ...prev,
-        todayState: {
-          ...prev.todayState,
-          factions: {
-            ...prev.todayState.factions,
-            [monsterId]: {
-              ...f,
-              tasks: f.tasks.map((t) => ({ ...t, done: false })),
-              defeated: false,
-              approved: false,
-              rewardClaimed: false,
-              droppedGems: [],
-            },
-          },
-        },
-        auditLogs: appendLog(prev, `家长重置了今日「${MONSTER_META[monsterId].factionLabel}」打怪进度`),
-      };
-    });
-  }, []);
-
-  const parentUseVoucher = useCallback((voucherId: string) => {
-    setState((prev) => ({
-      ...prev,
-      shop: {
-        ...prev.shop,
-        vouchers: prev.shop.vouchers.map((v) =>
-          v.id === voucherId ? { ...v, used: true, usedAt: new Date().toLocaleString('zh-CN') } : v
-        ),
-      },
-      auditLogs: appendLog(prev, `家长核销了心愿兑换券 ${voucherId}`),
-    }));
-  }, []);
-
-  const parentSaveRealRewards = useCallback((rewards: RealReward[]) => {
-    setState((prev) => ({
-      ...prev,
-      shop: { ...prev.shop, realRewards: rewards },
-      auditLogs: appendLog(prev, '家长更新了现实心愿单商品配置'),
-    }));
-  }, []);
-
-  const parentSaveTemplates = useCallback((templates: TemplatesConfig, applyToday: boolean) => {
-    setState((prev) => ({
-      ...prev,
-      templates,
-      todayState: applyToday
-        ? createTodayState(prev.todayState.date, templates, prev.settings.readingTargetMinutes)
-        : prev.todayState,
-      auditLogs: appendLog(prev, applyToday ? '家长更新作业模板并刷新今日副本' : '家长更新了日常作业模板'),
-    }));
-  }, []);
-
-  const parentUpdateSettings = useCallback((patch: Partial<GameState['settings']>) => {
-    setState((prev) => {
-      const nextSettings = { ...prev.settings, ...patch };
-      const nextToday =
-        patch.readingTargetMinutes !== undefined
-          ? {
-              ...prev.todayState,
-              readingBoss: {
-                ...prev.todayState.readingBoss,
-                targetMinutes: patch.readingTargetMinutes,
+            factions: {
+              ...prev.todayState.factions,
+              [monsterId]: {
+                ...f,
+                tasks: f.tasks.map((t) => ({ ...t, done: false })),
+                defeated: false,
+                approved: false,
+                rewardClaimed: false,
+                droppedGems: [],
               },
-            }
-          : prev.todayState;
-      return {
+            },
+          },
+          auditLogs: appendLog(prev, `家长重置了今日「${MONSTER_META[monsterId].factionLabel}」打怪进度`),
+        };
+      });
+    },
+    [mutate]
+  );
+
+  const parentUseVoucher = useCallback(
+    (voucherId: string) => {
+      mutate((prev) => ({
         ...prev,
-        settings: nextSettings,
-        todayState: nextToday,
-        auditLogs: appendLog(prev, '家长修改了系统设置'),
-      };
-    });
-  }, []);
+        shop: {
+          ...prev.shop,
+          vouchers: prev.shop.vouchers.map((v) =>
+            v.id === voucherId ? { ...v, used: true, usedAt: new Date().toLocaleString('zh-CN') } : v
+          ),
+        },
+        auditLogs: appendLog(prev, `家长核销了心愿兑换券 ${voucherId}`),
+      }));
+    },
+    [mutate]
+  );
 
-  const parentAdjustCoins = useCallback((delta: number, reason: string) => {
-    setState((prev) => ({
-      ...prev,
-      profile: {
-        ...prev.profile,
-        coins: Math.max(0, prev.profile.coins + delta),
-      },
-      auditLogs: appendLog(
-        prev,
-        `家长手动调整金币 ${delta >= 0 ? `+${delta}` : delta}（原因：${reason || '日常奖惩'}）`
-      ),
-    }));
-  }, []);
+  const parentSaveRealRewards = useCallback(
+    (rewards: RealReward[]) => {
+      mutate((prev) => ({
+        ...prev,
+        shop: { ...prev.shop, realRewards: rewards },
+        auditLogs: appendLog(prev, '家长更新了现实心愿单商品配置'),
+      }));
+    },
+    [mutate]
+  );
 
-  const exportSaveJson = useCallback((): string => {
-    return JSON.stringify(state, null, 2);
-  }, [state]);
+  const parentSaveTemplates = useCallback(
+    (templates: TemplatesConfig, applyToday: boolean) => {
+      mutate((prev) => ({
+        ...prev,
+        templates,
+        todayState: applyToday
+          ? createTodayState(
+              prev.todayState.date,
+              templates,
+              prev.settings.readingTargetMinutes,
+              prev.todayState.seasonId
+            )
+          : prev.todayState,
+        auditLogs: appendLog(
+          prev,
+          applyToday ? '家长更新作业模板并刷新今日副本' : '家长更新了日常作业模板'
+        ),
+      }));
+    },
+    [mutate]
+  );
+
+  const parentUpdateSettings = useCallback(
+    (patch: Partial<GameState['settings']>) => {
+      mutate((prev) => {
+        const nextSettings = { ...prev.settings, ...patch };
+        let nextToday = prev.todayState;
+        if (patch.readingTargetMinutes !== undefined) {
+          nextToday = {
+            ...nextToday,
+            readingBoss: { ...nextToday.readingBoss, targetMinutes: patch.readingTargetMinutes },
+          };
+        }
+        if (patch.seasonMode !== undefined) {
+          nextToday = {
+            ...nextToday,
+            seasonId: resolveSeason(nextToday.date, patch.seasonMode),
+          };
+        }
+        return {
+          ...prev,
+          settings: nextSettings,
+          todayState: nextToday,
+          auditLogs: appendLog(prev, '家长修改了系统设置'),
+        };
+      });
+    },
+    [mutate]
+  );
+
+  const parentAdjustCoins = useCallback(
+    (delta: number, reason: string) => {
+      mutate((prev) => ({
+        ...prev,
+        profile: { ...prev.profile, coins: Math.max(0, prev.profile.coins + delta) },
+        auditLogs: appendLog(
+          prev,
+          `家长手动调整金币 ${delta >= 0 ? `+${delta}` : delta}（原因：${reason || '日常奖惩'}）`
+        ),
+      }));
+    },
+    [mutate]
+  );
+
+  const exportSaveJson = useCallback((): string => JSON.stringify(state, null, 2), [state]);
 
   const importSaveJson = useCallback((jsonStr: string): boolean => {
     try {
-      const parsed = JSON.parse(jsonStr) as GameState;
+      const parsed = JSON.parse(jsonStr) as Partial<GameState>;
       if (!parsed || !parsed.profile || !parsed.todayState) return false;
-      setState(parsed);
+      setState(migrateState(parsed));
       return true;
     } catch {
       return false;
@@ -946,8 +1427,7 @@ export function useGameStore() {
   }, []);
 
   const resetAllData = useCallback(() => {
-    const fresh = createInitialState();
-    setState(fresh);
+    setState(createInitialState());
   }, []);
 
   return {
@@ -956,6 +1436,11 @@ export function useGameStore() {
     setRewardPopup,
     levelUpBanner,
     setLevelUpBanner,
+    systemBanner,
+    setSystemBanner,
+    syncStatus,
+    syncMessage,
+    syncFromCloud,
     allThreeFactionsCleared,
     getReadingProgress,
     toggleFactionTask,
@@ -966,10 +1451,17 @@ export function useGameStore() {
     removeTodayTask,
     exchangeOneGem,
     exchangeAllGems,
+    pinRealReward,
     redeemRealReward,
     buyOrEquipVirtualItem,
+    buyStreakShield,
+    buyPetSnack,
+    feedEquippedPet,
     updateHeroIdentity,
     toggleSound,
+    parentGrantQualityBonus,
+    parentToggleRestDay,
+    parentGrantShield,
     parentApproveMonster,
     parentRevokeTodayMonster,
     parentUseVoucher,

@@ -1,32 +1,55 @@
 import React, { useState } from 'react';
-import { Award, BookOpen, Edit3, Check } from 'lucide-react';
-import type { BestiaryEntry, HeroProfile, MonsterId } from '../types';
+import confetti from 'canvas-confetti';
+import { Award, BookOpen, Edit3, Check, Heart } from 'lucide-react';
+import type {
+  BestiaryEntry,
+  DailyHistoryRecord,
+  HeroProfile,
+  MonsterId,
+  SeasonId,
+  TodayState,
+} from '../types';
 import {
   ACHIEVEMENTS,
   HERO_AVATARS,
   MONSTER_META,
+  PET_EVOLUTIONS,
+  SEASONS,
+  SEASON_ORDER,
   VIRTUAL_SHOP_ITEMS,
   getExpForNextLevel,
   getHeroTitle,
+  getSeasonalMonsterName,
 } from '../data/gameConfig';
 import { MonsterAvatar } from './MonsterAvatar';
+import { GrowthReportCard } from './GrowthReportCard';
 
 interface HeroBestiaryViewProps {
   profile: HeroProfile;
+  todayState: TodayState;
+  dailyHistory: DailyHistoryRecord[];
   bestiary: Record<MonsterId, BestiaryEntry>;
   unlockedAchievements: string[];
   onUpdateIdentity: (heroName: string, avatarId: string) => void;
+  onFeedPet: () => { ok: boolean; evolved: boolean; msg: string };
+  onGoShop: () => void;
 }
 
 export const HeroBestiaryView: React.FC<HeroBestiaryViewProps> = ({
   profile,
+  todayState,
+  dailyHistory,
   bestiary,
   unlockedAchievements,
   onUpdateIdentity,
+  onFeedPet,
+  onGoShop,
 }) => {
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState(profile.heroName);
   const [previewDefeatedMap, setPreviewDefeatedMap] = useState<Record<string, boolean>>({});
+  const [selectedSeason, setSelectedSeason] = useState<SeasonId>(todayState.seasonId);
+  const [petToast, setPetToast] = useState<string | null>(null);
 
   const titleObj = getHeroTitle(profile.level);
   const nextExp = getExpForNextLevel(profile.level);
@@ -37,9 +60,24 @@ export const HeroBestiaryView: React.FC<HeroBestiaryViewProps> = ({
   const pet = VIRTUAL_SHOP_ITEMS.find((i) => i.id === profile.equippedPet);
   const avatar = HERO_AVATARS.find((a) => a.id === profile.avatarId) || HERO_AVATARS[0];
 
+  const hasActivePet = profile.equippedPet !== 'pet_none' && !!PET_EVOLUTIONS[profile.equippedPet];
+  const petProg = hasActivePet
+    ? profile.petProgress[profile.equippedPet] || { level: 1, exp: 0, feedsCount: 0 }
+    : null;
+  const petEvo = hasActivePet && petProg ? PET_EVOLUTIONS[profile.equippedPet][petProg.level] : null;
+
   const handleSaveName = () => {
     onUpdateIdentity(nameDraft, profile.avatarId);
     setEditingName(false);
+  };
+
+  const handleFeedClick = () => {
+    const res = onFeedPet();
+    setPetToast(res.msg);
+    if (res.evolved) {
+      confetti({ particleCount: 95, spread: 80, origin: { y: 0.55 } });
+    }
+    setTimeout(() => setPetToast(null), 3200);
   };
 
   return (
@@ -52,12 +90,12 @@ export const HeroBestiaryView: React.FC<HeroBestiaryViewProps> = ({
             style={{ backgroundColor: avatar.bg }}
           >
             {avatar.emoji}
-            {pet && pet.id !== 'pet_none' && (
+            {petEvo && (
               <span
-                className="absolute -bottom-2 -right-2 w-9 h-9 rounded-full bg-white border-2 border-[#2B2129] flex items-center justify-center text-lg"
-                title={`助战伙伴：${pet.name}`}
+                className="absolute -bottom-2 -right-2 w-9 h-9 rounded-full bg-white border-2 border-[#2B2129] flex items-center justify-center text-base"
+                title={`助战伙伴：${petEvo.name}`}
               >
-                {pet.emoji}
+                {petEvo.emoji}
               </span>
             )}
           </div>
@@ -111,7 +149,6 @@ export const HeroBestiaryView: React.FC<HeroBestiaryViewProps> = ({
               </span>
             </div>
 
-            {/* 切换头像 */}
             <div className="mt-2.5 flex items-center gap-1.5">
               {HERO_AVATARS.map((av) => (
                 <button
@@ -166,29 +203,137 @@ export const HeroBestiaryView: React.FC<HeroBestiaryViewProps> = ({
             <div className="p-2.5 rounded-2xl bg-[#FFF9EE] border-2 border-[#2B2129]">
               <div className="text-[11px] font-bold text-[#635560]">助战伙伴</div>
               <div className="text-sm font-extrabold text-[#2B2129] mt-0.5">
-                {pet?.emoji} {pet?.name}
+                {petEvo ? `${petEvo.emoji} ${petEvo.name}` : `${pet?.emoji} ${pet?.name}`}
               </div>
             </div>
           </div>
         </div>
       </div>
 
-      {/* 击败毛毛团怪兽图鉴 */}
-      <div className="space-y-3">
-        <div className="flex items-center gap-2">
-          <BookOpen className="w-5 h-5 text-orange-600" />
-          <h3 className="font-display text-2xl text-[#2B2129]">毛毛团怪兽图鉴</h3>
+      {/* 助战萌宠喂养进化屋 */}
+      <div className="toy-card p-5 bg-gradient-to-r from-[#FFF0F6] via-white to-[#FFF9EE]">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-4">
+            <div className="w-16 h-16 rounded-2xl bg-pink-100 border-[2.5px] border-[#2B2129] flex items-center justify-center text-3xl shrink-0">
+              {petEvo ? petEvo.emoji : '🐾'}
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <Heart className="w-4 h-4 text-pink-500" />
+                <h3 className="font-display text-xl text-[#2B2129]">
+                  萌宠喂养与进化屋
+                </h3>
+                {petEvo && petProg && (
+                  <span className="px-2.5 py-0.5 rounded-full bg-pink-200 border border-[#2B2129] text-xs font-extrabold">
+                    第 {petProg.level} 阶 · {petEvo.name}
+                  </span>
+                )}
+              </div>
+              {petEvo && petProg ? (
+                <div className="mt-1.5 space-y-1">
+                  <div className="text-xs font-bold text-[#635560]">
+                    打怪助攻台词：<span className="text-pink-700">“{petEvo.assistText}”</span>
+                  </div>
+                  {petProg.level < 3 ? (
+                    <div className="flex items-center gap-2">
+                      <div className="w-40 h-3 rounded-full bg-[#F3E5EB] border border-[#2B2129] overflow-hidden">
+                        <div
+                          className="h-full bg-gradient-to-r from-pink-400 to-rose-500 transition-all"
+                          style={{
+                            width: `${Math.min(100, Math.round((petProg.exp / petEvo.needExpToNext) * 100))}%`,
+                          }}
+                        />
+                      </div>
+                      <span className="text-xs font-extrabold text-pink-700">
+                        进化经验 {petProg.exp}/{petEvo.needExpToNext}
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="text-xs font-extrabold text-amber-600">
+                      👑 已进化至最高传说觉醒形态！
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <p className="text-xs font-bold text-[#635560] mt-1">
+                  还没有出战的小宠物，快去商店领养一只小柴犬、棉花糖猫或小飞龙一起打怪吧！
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2.5">
+            {petEvo ? (
+              <button
+                type="button"
+                disabled={profile.petSnacks <= 0 || (petProg?.level ?? 1) >= 3}
+                onClick={handleFeedClick}
+                className="toy-btn px-4 py-2.5 bg-pink-300 text-[#2B2129] text-xs font-extrabold"
+              >
+                🦴 喂 1 块小饼干 (余 {profile.petSnacks} 块)
+              </button>
+            ) : null}
+            <button
+              type="button"
+              onClick={onGoShop}
+              className="toy-btn px-3.5 py-2.5 bg-white text-[#2B2129] text-xs font-extrabold"
+            >
+              {petEvo ? '去买小饼干' : '去商店领养萌宠'}
+            </button>
+          </div>
         </div>
+        {petToast && (
+          <div className="mt-3 px-3.5 py-2 rounded-xl bg-amber-100 border-2 border-[#2B2129] text-xs font-extrabold text-[#2B2129]">
+            {petToast}
+          </div>
+        )}
+      </div>
+
+      {/* 每周/每月成长战报 */}
+      <GrowthReportCard
+        profile={profile}
+        todayState={todayState}
+        dailyHistory={dailyHistory}
+      />
+
+      {/* 4 大主题赛季毛毛团怪兽图鉴 */}
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <BookOpen className="w-5 h-5 text-orange-600" />
+            <h3 className="font-display text-2xl text-[#2B2129]">毛毛团怪兽图鉴（4 大主题赛季）</h3>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {SEASON_ORDER.map((sid) => (
+              <button
+                key={sid}
+                type="button"
+                onClick={() => setSelectedSeason(sid)}
+                className={`toy-btn px-3 py-1 text-xs font-extrabold ${
+                  selectedSeason === sid ? 'bg-[#2B2129] text-white' : 'bg-white text-[#2B2129]'
+                }`}
+              >
+                {SEASONS[sid].badge}
+                {sid === todayState.seasonId ? ' · 当前' : ''}
+              </button>
+            ))}
+          </div>
+        </div>
+
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {(['chinese', 'math', 'english', 'reading'] as MonsterId[]).map((mid) => {
             const meta = MONSTER_META[mid];
             const entry = bestiary[mid];
-            const unlocked = entry.defeatedCount > 0;
-            const showSoul = previewDefeatedMap[mid] ?? unlocked;
+            const seasonCount =
+              entry.seasonCounts?.[selectedSeason] ??
+              (selectedSeason === 'classic' ? entry.defeatedCount : 0);
+            const unlocked = seasonCount > 0;
+            const key = `${selectedSeason}_${mid}`;
+            const showSoul = previewDefeatedMap[key] ?? unlocked;
 
             return (
               <div
-                key={mid}
+                key={key}
                 className="toy-card p-4 bg-white flex flex-col items-center text-center"
               >
                 <div className="w-full flex items-center justify-between mb-1">
@@ -199,19 +344,22 @@ export const HeroBestiaryView: React.FC<HeroBestiaryViewProps> = ({
                     {meta.factionLabel}
                   </span>
                   <span className="text-xs font-extrabold text-[#635560]">
-                    击败 {entry.defeatedCount} 次
+                    本季击败 {seasonCount} 次
                   </span>
                 </div>
 
                 <div className={unlocked ? '' : 'opacity-45 grayscale'}>
                   <MonsterAvatar
                     monsterId={mid}
+                    seasonId={selectedSeason}
                     stage={unlocked && showSoul ? 'defeated' : 'fierce'}
                     size={126}
                   />
                 </div>
 
-                <h4 className="font-display text-lg text-[#2B2129] mt-1">{meta.name}</h4>
+                <h4 className="font-display text-lg text-[#2B2129] mt-1">
+                  {getSeasonalMonsterName(mid, selectedSeason)}
+                </h4>
                 <p className="text-xs font-semibold text-[#635560] mt-1 leading-relaxed flex-1">
                   {meta.lore}
                 </p>
@@ -220,7 +368,7 @@ export const HeroBestiaryView: React.FC<HeroBestiaryViewProps> = ({
                   <button
                     type="button"
                     onClick={() =>
-                      setPreviewDefeatedMap((prev) => ({ ...prev, [mid]: !showSoul }))
+                      setPreviewDefeatedMap((prev) => ({ ...prev, [key]: !showSoul }))
                     }
                     className="toy-btn mt-3 w-full py-1.5 text-xs font-extrabold bg-[#FFF6E5] text-[#2B2129]"
                   >
@@ -228,7 +376,7 @@ export const HeroBestiaryView: React.FC<HeroBestiaryViewProps> = ({
                   </button>
                 ) : (
                   <div className="mt-3 w-full py-1.5 rounded-xl bg-[#F2ECE2] text-xs font-bold text-[#8A7D88]">
-                    首次击败后点亮图鉴
+                    在{SEASONS[selectedSeason].name}击败后点亮
                   </div>
                 )}
               </div>
