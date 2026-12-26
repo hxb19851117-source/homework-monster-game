@@ -1,0 +1,9 @@
+{
+  "name": "作业打怪大作战",
+  "short_name": "作业打怪",
+  "description": "完成语数英作业打败毛毛团怪兽，斩杀阅读大BOSS赢宝石换金币！",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#FFF9EE",
+  "theme_color": "#FF7A45"
+}
