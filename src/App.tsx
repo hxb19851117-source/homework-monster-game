@@ -14,12 +14,11 @@ import {
 } from 'lucide-react';
 import { useGameStore } from './store/useGameStore';
 import {
-  HERO_AVATARS,
-  PET_EVOLUTIONS,
   SEASONS,
   getExpForNextLevel,
   getHeroTitle,
 } from './data/gameConfig';
+import { HeroAvatar } from './components/HeroAvatar';
 import { FactionCard } from './components/FactionCard';
 import { ReadingBossCard } from './components/ReadingBossCard';
 import { WishPiggyBank } from './components/WishPiggyBank';
@@ -57,6 +56,7 @@ export function App() {
     pinRealReward,
     redeemRealReward,
     buyOrEquipVirtualItem,
+    updateHeroHairColor,
     buyStreakShield,
     buyPetSnack,
     feedEquippedPet,
@@ -96,14 +96,6 @@ export function App() {
   const heroTitle = getHeroTitle(profile.level);
   const nextExp = getExpForNextLevel(profile.level);
   const expPct = Math.min(100, Math.round((profile.exp / nextExp) * 100));
-  const avatar = HERO_AVATARS.find((a) => a.id === profile.avatarId) || HERO_AVATARS[0];
-
-  const petProg =
-    profile.equippedPet !== 'pet_none' ? profile.petProgress[profile.equippedPet] : undefined;
-  const petEvo =
-    profile.equippedPet !== 'pet_none' && PET_EVOLUTIONS[profile.equippedPet]
-      ? PET_EVOLUTIONS[profile.equippedPet][petProg?.level || 1]
-      : null;
 
   const pinnedReward =
     state.shop.realRewards.find((r) => r.id === profile.pinnedRewardId) || null;
@@ -145,16 +137,8 @@ export function App() {
             onClick={() => switchTab('hero')}
             className="flex items-center gap-3 text-left cursor-pointer group"
           >
-            <div
-              className="w-12 h-12 rounded-2xl border-[2.5px] border-[#2B2129] shadow-[0_3px_0_#2B2129] flex items-center justify-center text-2xl relative group-hover:scale-105 transition-transform"
-              style={{ backgroundColor: avatar.bg }}
-            >
-              {avatar.emoji}
-              {petEvo && (
-                <span className="absolute -bottom-1.5 -right-1.5 text-xs bg-white rounded-full border border-[#2B2129] w-6 h-6 flex items-center justify-center">
-                  {petEvo.emoji.slice(0, 2)}
-                </span>
-              )}
+            <div className="w-12 h-12 rounded-2xl border-[2.5px] border-[#2B2129] shadow-[0_3px_0_#2B2129] bg-[#DBEAFE] flex items-center justify-center relative group-hover:scale-105 transition-transform overflow-hidden">
+              <HeroAvatar profile={profile} size={48} showPet={false} />
             </div>
             <div>
               <div className="flex items-center gap-1.5">
@@ -355,9 +339,6 @@ export function App() {
                     factionId={fid}
                     seasonId={todayState.seasonId}
                     factionState={todayState.factions[fid]}
-                    equippedWeaponId={profile.equippedWeapon}
-                    equippedPetId={profile.equippedPet}
-                    petProgress={petProg}
                     lockChildTaskEdit={settings.lockChildTaskEdit}
                     requireParentApproval={settings.requireParentApproval}
                     onToggleTask={toggleFactionTask}
@@ -399,8 +380,11 @@ export function App() {
             todayState={todayState}
             dailyHistory={state.dailyHistory}
             bestiary={state.bestiary}
+            speciesBestiary={state.speciesBestiary}
             unlockedAchievements={state.unlockedAchievements}
             onUpdateIdentity={updateHeroIdentity}
+            onEquipOrBuyItem={buyOrEquipVirtualItem}
+            onUpdateHairColor={updateHeroHairColor}
             onFeedPet={feedEquippedPet}
             onGoShop={() => switchTab('shop')}
           />
@@ -442,9 +426,10 @@ export function App() {
         })}
       </nav>
 
-      {/* 击败怪兽 / 质量暴击结算弹窗 */}
+      {/* 击败怪兽 / 质量暴击结算弹窗（含 1.5 秒对决战斗舞台） */}
       <RewardModal
         popup={rewardPopup}
+        profile={profile}
         seasonId={todayState.seasonId}
         onClose={() => setRewardPopup(null)}
         onGoToBag={() => switchTab('bag')}

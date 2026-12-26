@@ -4,10 +4,34 @@ export type GemType = 'green' | 'blue' | 'red' | 'pink';
 export type MonsterStage = 'fierce' | 'alert' | 'scared' | 'begging' | 'defeated';
 export type SeasonId = 'classic' | 'dino' | 'ocean' | 'dessert';
 
+/** 16 种独立造型毛毛团怪兽（原有 4 种升级 + 新增 12 种） */
+export type MonsterSpeciesId =
+  | 'ink_fluff'
+  | 'math_fluff'
+  | 'abc_fluff'
+  | 'book_dragon'
+  | 'unicorn_fluff'
+  | 'bunny_fluff'
+  | 'hedgehog_fluff'
+  | 'thunder_cloud'
+  | 'mushroom_fluff'
+  | 'gear_fluff'
+  | 'candy_fluff'
+  | 'volcano_fluff'
+  | 'chomp_fluff'
+  | 'cat_tail_fluff'
+  | 'ghost_fluff'
+  | 'crystal_fluff';
+
 export interface HomeworkTask {
   id: string;
   title: string;
   done: boolean;
+  /** v3.0: 每个作业任务绑定 1 只专属毛毛团怪兽 */
+  speciesId?: MonsterSpeciesId;
+  droppedGems?: GemType[];
+  rewardClaimed?: boolean;
+  approved?: boolean;
 }
 
 export interface FactionState {
@@ -69,18 +93,18 @@ export interface HeroProfile {
   totalCoinsEarned: number;
   streakDays: number;
   lastClearedDate: string | null;
+  /** 拟人化 Q 版主角 5 部位自由搭配 */
+  equippedHair: string;
+  hairColor: string;
+  equippedHeadgear: string;
   equippedWeapon: string;
   equippedSkin: string;
   equippedPet: string;
   unlockedItems: string[];
   gemBag: GemBag;
-  /** 置顶大心愿 ID */
   pinnedRewardId: string | null;
-  /** 连胜保护卡数量 */
   streakShields: number;
-  /** 宠物小饼干数量 */
   petSnacks: number;
-  /** 各宠物养成进化进度 */
   petProgress: Record<string, PetProgress>;
 }
 
@@ -103,10 +127,12 @@ export interface Voucher {
   usedAt?: string;
 }
 
+export type VirtualCategory = 'hair' | 'headgear' | 'weapon' | 'skin' | 'pet';
+
 export interface VirtualItem {
   id: string;
   name: string;
-  category: 'weapon' | 'skin' | 'pet';
+  category: VirtualCategory;
   cost: number;
   minLevel: number;
   emoji: string;
@@ -119,8 +145,13 @@ export interface BestiaryEntry {
   monsterId: MonsterId;
   defeatedCount: number;
   firstDefeatedAt: string | null;
-  /** 按赛季记录击败次数 */
   seasonCounts?: Partial<Record<SeasonId, number>>;
+}
+
+export interface SpeciesBestiaryEntry {
+  speciesId: MonsterSpeciesId;
+  defeatedCount: number;
+  firstDefeatedAt: string | null;
 }
 
 export interface TemplatesConfig {
@@ -142,7 +173,6 @@ export interface GameSettings {
   soundEnabled: boolean;
   readingTargetMinutes: number;
   lockChildTaskEdit: boolean;
-  /** auto 按周自动轮换，或手动指定赛季 */
   seasonMode: 'auto' | SeasonId;
   cloudSync: CloudSyncConfig;
 }
@@ -166,16 +196,22 @@ export interface GameState {
     vouchers: Voucher[];
   };
   bestiary: Record<MonsterId, BestiaryEntry>;
+  /** v3.0: 16 种毛毛团怪兽物种图鉴 */
+  speciesBestiary: Partial<Record<MonsterSpeciesId, SpeciesBestiaryEntry>>;
   unlockedAchievements: string[];
   auditLogs: AuditLogEntry[];
 }
 
 export interface BattleRewardPopup {
   monsterId: MonsterId;
+  speciesId?: MonsterSpeciesId;
   monsterName: string;
+  taskTitle?: string;
   gems: GemType[];
   expGained: number;
   isBoss: boolean;
   waitingApproval?: boolean;
   bonusLabel?: string;
+  /** 是否先播放 1.5 秒对决战斗舞台动画 */
+  showBattleStage?: boolean;
 }

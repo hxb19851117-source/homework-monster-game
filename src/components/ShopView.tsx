@@ -250,8 +250,10 @@ export const ShopView: React.FC<ShopViewProps> = ({
 
           {(
             [
-              { cat: 'weapon', title: '⚔️ 酷炫打怪武器（改变攻击特效）' },
-              { cat: 'skin', title: '🦸 英雄装扮与披风' },
+              { cat: 'hair', title: '💇 拟人主角发型（可在英雄页自由改发色）' },
+              { cat: 'headgear', title: '👑 可爱头饰与眼镜' },
+              { cat: 'weapon', title: '⚔️ 酷炫打怪武器（改变对决攻击特效）' },
+              { cat: 'skin', title: '🦸 英雄服装与飞扬披风' },
               { cat: 'pet', title: '🐾 助战萌宠伙伴（可喂养 3 阶进化！）' },
             ] as const
           ).map((section) => (
@@ -261,6 +263,8 @@ export const ShopView: React.FC<ShopViewProps> = ({
                 {VIRTUAL_SHOP_ITEMS.filter((i) => i.category === section.cat).map((item) => {
                   const owned = profile.unlockedItems.includes(item.id);
                   const equipped =
+                    profile.equippedHair === item.id ||
+                    profile.equippedHeadgear === item.id ||
                     profile.equippedWeapon === item.id ||
                     profile.equippedSkin === item.id ||
                     profile.equippedPet === item.id;

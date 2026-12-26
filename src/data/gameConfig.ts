@@ -1,6 +1,8 @@
 import type {
+  FactionId,
   GemType,
   MonsterId,
+  MonsterSpeciesId,
   MonsterStage,
   RealReward,
   SeasonId,
@@ -76,7 +78,7 @@ export const SEASONS: Record<SeasonId, SeasonMeta> = {
     id: 'classic',
     name: '经典书斋季',
     badge: '📚 经典季',
-    tagline: '元老级毛毛团怪兽出没，打败它们拿宝石！',
+    tagline: '16 种升级毛毛团怪兽随机现身，每做完 1 项作业击败 1 只！',
     accentBg: '#FFF0EB',
     monsterNames: {
       chinese: '墨汁毛毛怪',
@@ -95,7 +97,7 @@ export const SEASONS: Record<SeasonId, SeasonMeta> = {
     id: 'dino',
     name: '恐龙毛毛季',
     badge: '🦖 恐龙季',
-    tagline: '史前毛绒小恐龙来袭，快用作业驯服它们！',
+    tagline: '史前毛绒小恐龙全员出动，快用作业驯服它们！',
     accentBg: '#ECFCCB',
     monsterNames: {
       chinese: '霸王墨龙',
@@ -152,12 +154,357 @@ export const SEASONS: Record<SeasonId, SeasonMeta> = {
 
 export const SEASON_ORDER: SeasonId[] = ['classic', 'dino', 'ocean', 'dessert'];
 
-/** 按自然周自动轮换当前赛季 */
 export function getAutoSeasonForDate(dateStr: string): SeasonId {
   const [y, m, d] = dateStr.split('-').map(Number);
   const dt = new Date(y, m - 1, d);
   const weekNum = Math.floor(dt.getTime() / (7 * 24 * 60 * 60 * 1000));
   return SEASON_ORDER[Math.abs(weekNum) % SEASON_ORDER.length];
+}
+
+// ============ 16 种毛毛团怪兽物种图鉴定义 ============
+
+export interface MonsterSpeciesMeta {
+  id: MonsterSpeciesId;
+  name: string;
+  rarity: '常见' | '精良' | '稀有' | 'BOSS';
+  bodyColor: string;
+  bodyHighlight: string;
+  bodyShadow: string;
+  cheekColor: string;
+  homeFaction?: FactionId | 'reading';
+  isOriginal?: boolean;
+  lore: string;
+  quotes: Record<MonsterStage, string[]>;
+}
+
+export const MONSTER_SPECIES: Record<MonsterSpeciesId, MonsterSpeciesMeta> = {
+  ink_fluff: {
+    id: 'ink_fluff',
+    name: '墨汁毛毛怪',
+    rarity: '常见',
+    bodyColor: '#FF7A59',
+    bodyHighlight: '#FFA78D',
+    bodyShadow: '#D94B2B',
+    cheekColor: '#FFB3A1',
+    homeFaction: 'chinese',
+    isOriginal: true,
+    lore: '升级版元老毛毛怪！头顶蘸满墨汁的大毛笔，平时最爱调皮溅墨点。',
+    quotes: {
+      fierce: ['哼！这题生字我全藏起来啦！', '墨汁炸弹准备好了吗？'],
+      alert: ['哎哟！被你敲了一下！'],
+      scared: ['糟糕…别再写了！'],
+      begging: ['呜呜饶命，我要化成墨团啦！'],
+      defeated: ['变成乖乖墨毛团…（灵魂飘走）'],
+    },
+  },
+  math_fluff: {
+    id: 'math_fluff',
+    name: '算术毛毛怪',
+    rarity: '常见',
+    bodyColor: '#5BA4FF',
+    bodyHighlight: '#93C5FD',
+    bodyShadow: '#2563EB',
+    cheekColor: '#BAE6FD',
+    homeFaction: 'math',
+    isOriginal: true,
+    lore: '升级版三角尺毛毛怪！戴着刻度三角帽，身上飘着小问号。',
+    quotes: {
+      fierce: ['接招吧！超难口算题！', '算得出来算我输！'],
+      alert: ['咦？竟然算对了？'],
+      scared: ['三角尺都在发抖啦！'],
+      begging: ['别算啦，头顶冒烟了！'],
+      defeated: ['1+1=灵魂出窍！'],
+    },
+  },
+  abc_fluff: {
+    id: 'abc_fluff',
+    name: '字母毛毛怪',
+    rarity: '常见',
+    bodyColor: '#4ADE80',
+    bodyHighlight: '#86EFAC',
+    bodyShadow: '#16A34A',
+    cheekColor: '#BBF7D0',
+    homeFaction: 'english',
+    isOriginal: true,
+    lore: '升级版 ABC 触角怪！一紧张两根字母触角就会砰砰乱晃。',
+    quotes: {
+      fierce: ['Hello! 单词绝对难住你！', 'A-B-C 接招吧！'],
+      alert: ['Oops! 好厉害！'],
+      scared: ['Oh no! Help me!'],
+      begging: ['I give up! 举白旗投降！'],
+      defeated: ['Bye-bye…灵魂飘走！'],
+    },
+  },
+  book_dragon: {
+    id: 'book_dragon',
+    name: '书海巨毛龙',
+    rarity: 'BOSS',
+    bodyColor: '#A78BFA',
+    bodyHighlight: '#DDD6FE',
+    bodyShadow: '#6D28D9',
+    cheekColor: '#F5D0FE',
+    homeFaction: 'reading',
+    isOriginal: true,
+    lore: '升级版每日终极大 BOSS！头戴粉宝石皇冠、背生飞龙翼，守护着传说粉宝石！',
+    quotes: {
+      fierce: ['吼呜！想要粉宝石？先过阅读关！'],
+      alert: ['护盾晃动了！认真看书真可怕！'],
+      scared: ['我的大魔王威严要碎啦！'],
+      begging: ['呜哇护盾碎啦，别放终极一击呀！'],
+      defeated: ['轰隆——大魔王变成软绵绵毛毛团啦！'],
+    },
+  },
+  unicorn_fluff: {
+    id: 'unicorn_fluff',
+    name: '独角毛毛怪',
+    rarity: '稀有',
+    bodyColor: '#F472B6',
+    bodyHighlight: '#FBCFE8',
+    bodyShadow: '#DB2777',
+    cheekColor: '#FCE7F3',
+    lore: '额头长着螺旋彩虹独角，生起气来会甩动粉紫色的蓬松鬃毛。',
+    quotes: {
+      fierce: ['看我的彩虹独角冲撞！'],
+      alert: ['哇！我的独角闪了一下！'],
+      scared: ['别敲我的独角呀！'],
+      begging: ['呜呜，彩虹鬃毛乱成一团了！'],
+      defeated: ['变成棉花糖毛球倒地啦…'],
+    },
+  },
+  bunny_fluff: {
+    id: 'bunny_fluff',
+    name: '长耳兔毛怪',
+    rarity: '常见',
+    bodyColor: '#FBBF24',
+    bodyHighlight: '#FDE68A',
+    bodyShadow: '#D97706',
+    cheekColor: '#FED7AA',
+    lore: '两只超长毛绒兔耳朵一抖一抖，最怕小朋友飞快写完作业！',
+    quotes: {
+      fierce: ['蹦蹦跳跳！你追不上我！'],
+      alert: ['耳朵竖起来了！'],
+      scared: ['呜…耳朵吓得折下来了！'],
+      begging: ['兔兔举白旗求饶！'],
+      defeated: ['软绵绵趴平啦…'],
+    },
+  },
+  hedgehog_fluff: {
+    id: 'hedgehog_fluff',
+    name: '刺猬球毛怪',
+    rarity: '精良',
+    bodyColor: '#A16207',
+    bodyHighlight: '#D97706',
+    bodyShadow: '#713F12',
+    cheekColor: '#FDE68A',
+    lore: '看起来全身圆刺凶巴巴，其实肚皮软乎乎的，一被击败就缩成毛球。',
+    quotes: {
+      fierce: ['扎你哦！我是一颗愤怒刺球！'],
+      alert: ['呀！刺居然变软了一点！'],
+      scared: ['别再攻过来啦！'],
+      begging: ['刺都吓掉啦，饶命！'],
+      defeated: ['翻肚皮变回乖刺猬团！'],
+    },
+  },
+  thunder_cloud: {
+    id: 'thunder_cloud',
+    name: '闪电云毛怪',
+    rarity: '稀有',
+    bodyColor: '#38BDF8',
+    bodyHighlight: '#BAE6FD',
+    bodyShadow: '#0284C7',
+    cheekColor: '#E0F2FE',
+    lore: '飘在半空中的霹雳毛毛云，头顶闪烁金色小闪电，怕雨过天晴。',
+    quotes: {
+      fierce: ['轰隆隆！闪电劈向错别字！'],
+      alert: ['咦？云朵好像散开了一角？'],
+      scared: ['噼啪…没电了啦！'],
+      begging: ['要变成小雨滴哭啦！'],
+      defeated: ['晴空万里，毛云飘走！'],
+    },
+  },
+  mushroom_fluff: {
+    id: 'mushroom_fluff',
+    name: '蘑菇帽毛怪',
+    rarity: '常见',
+    bodyColor: '#FB7185',
+    bodyHighlight: '#FECDD3',
+    bodyShadow: '#E11D48',
+    cheekColor: '#FFE4E6',
+    lore: '顶着大大的红底白点蘑菇伞，每天躲在练习册角落吓唬人。',
+    quotes: {
+      fierce: ['咻！跳出一只大蘑菇！'],
+      alert: ['帽子歪掉啦！'],
+      scared: ['呜…伞柄发抖中！'],
+      begging: ['求求你别采我这朵小蘑菇！'],
+      defeated: ['倒地变成软蘑菇团…'],
+    },
+  },
+  gear_fluff: {
+    id: 'gear_fluff',
+    name: '机械齿轮毛怪',
+    rarity: '精良',
+    bodyColor: '#94A3B8',
+    bodyHighlight: '#CBD5E1',
+    bodyShadow: '#475569',
+    cheekColor: '#FDE047',
+    lore: '带着铜色小齿轮和发条钥匙的蒸汽毛毛怪，算错题就会咔哒咔哒卡壳。',
+    quotes: {
+      fierce: ['咔哒！精密防线启动！'],
+      alert: ['警告！发条松动！'],
+      scared: ['滴滴！系统过热啦！'],
+      begging: ['零件要散架啦呜呜！'],
+      defeated: ['电量耗尽，关机冒烟…'],
+    },
+  },
+  candy_fluff: {
+    id: 'candy_fluff',
+    name: '糖果卷毛怪',
+    rarity: '常见',
+    bodyColor: '#C084FC',
+    bodyHighlight: '#E9D5FF',
+    bodyShadow: '#9333EA',
+    cheekColor: '#FBCFE8',
+    lore: '头上绑着彩色棒棒糖和卷卷奶油毛，闻起来甜滋滋的。',
+    quotes: {
+      fierce: ['哼！甜到让你不想写作业！'],
+      alert: ['糖纸被扯开啦！'],
+      scared: ['别咬我的棒棒糖！'],
+      begging: ['奶油都吓化啦呜呜！'],
+      defeated: ['变成一颗圆糖团…'],
+    },
+  },
+  volcano_fluff: {
+    id: 'volcano_fluff',
+    name: '火山怒毛怪',
+    rarity: '稀有',
+    bodyColor: '#EF4444',
+    bodyHighlight: '#FCA5A5',
+    bodyShadow: '#B91C1C',
+    cheekColor: '#FDBA74',
+    lore: '头顶冒着橙红色小火苗的暴躁毛毛团，其实一被夸就瞬间熄火。',
+    quotes: {
+      fierce: ['喷火啦！呼呼呼！'],
+      alert: ['火苗怎么变小了？'],
+      scared: ['不好，岩浆要凉啦！'],
+      begging: ['熄火熄火！我投降！'],
+      defeated: ['冒着白烟变回温顺毛球！'],
+    },
+  },
+  chomp_fluff: {
+    id: 'chomp_fluff',
+    name: '大嘴花毛怪',
+    rarity: '精良',
+    bodyColor: '#2DD4BF',
+    bodyHighlight: '#99F6E4',
+    bodyShadow: '#0F766E',
+    cheekColor: '#FECACA',
+    lore: '头顶两片小绿叶、爱做鬼脸的大嘴花毛团，看到认真学习的孩子就合不上嘴。',
+    quotes: {
+      fierce: ['啊呜！一口吃掉拖延症！'],
+      alert: ['咬、咬空了？'],
+      scared: ['牙齿在打颤啦！'],
+      begging: ['不敢张嘴吓人啦饶命！'],
+      defeated: ['吐着小舌头倒地啦…'],
+    },
+  },
+  cat_tail_fluff: {
+    id: 'cat_tail_fluff',
+    name: '猫咪尾毛怪',
+    rarity: '常见',
+    bodyColor: '#FB923C',
+    bodyHighlight: '#FED7AA',
+    bodyShadow: '#C2410C',
+    cheekColor: '#FFEDD5',
+    lore: '长着三角猫耳和卷卷长尾巴的淘气橘猫毛毛团，最爱压在作业本上。',
+    quotes: {
+      fierce: ['喵呜！不许拿走作业本！'],
+      alert: ['胡须翘起来啦！'],
+      scared: ['喵…尾巴炸毛啦！'],
+      begging: ['呼噜噜投降，给你踩奶！'],
+      defeated: ['翻肚皮睡着冒小幽灵…'],
+    },
+  },
+  ghost_fluff: {
+    id: 'ghost_fluff',
+    name: '小幽灵毛怪',
+    rarity: '精良',
+    bodyColor: '#818CF8',
+    bodyHighlight: '#C7D2FE',
+    bodyShadow: '#4338CA',
+    cheekColor: '#E0E7FF',
+    lore: '原本就是半漂浮的小幽灵毛毛团，被你打败时会冒出“双重灵魂出窍”！',
+    quotes: {
+      fierce: ['呜呜呜——怕不怕我呀？'],
+      alert: ['咦？居然一点都不怕？'],
+      scared: ['我才是被吓到的那个！'],
+      begging: ['幽灵也要吓哭啦！'],
+      defeated: ['双重灵魂出窍飘走咯~'],
+    },
+  },
+  crystal_fluff: {
+    id: 'crystal_fluff',
+    name: '水晶龙毛怪',
+    rarity: '稀有',
+    bodyColor: '#06B6D4',
+    bodyHighlight: '#A5F3FC',
+    bodyShadow: '#0E7490',
+    cheekColor: '#CFFAFE',
+    lore: '头顶闪耀晶莹冰晶角的小龙毛毛团，体内常常藏着高价值的蓝/红宝石！',
+    quotes: {
+      fierce: ['闪耀水晶之力！接招！'],
+      alert: ['水晶出现小裂纹啦！'],
+      scared: ['哗啦…光辉暗下去啦！'],
+      begging: ['宝石给你，别再打啦！'],
+      defeated: ['变成冰凉凉的毛球…'],
+    },
+  },
+};
+
+export const SPECIES_ORDER: MonsterSpeciesId[] = [
+  'ink_fluff',
+  'math_fluff',
+  'abc_fluff',
+  'book_dragon',
+  'unicorn_fluff',
+  'bunny_fluff',
+  'hedgehog_fluff',
+  'thunder_cloud',
+  'mushroom_fluff',
+  'gear_fluff',
+  'candy_fluff',
+  'volcano_fluff',
+  'chomp_fluff',
+  'cat_tail_fluff',
+  'ghost_fluff',
+  'crystal_fluff',
+];
+
+/** 可分配给日常作业任务的小怪池（15 种，不含阅读大 BOSS） */
+export const TASK_MONSTER_POOL: MonsterSpeciesId[] = SPECIES_ORDER.filter(
+  (id) => id !== 'book_dragon'
+);
+
+/** 为某项作业分配一只不重复的毛毛团怪兽物种 */
+export function pickSpeciesForTask(
+  factionId: MonsterId,
+  usedSpecies: Set<MonsterSpeciesId>,
+  isFirstInFaction: boolean
+): MonsterSpeciesId {
+  if (factionId === 'reading') return 'book_dragon';
+
+  // 每个阵营第一项优先保留对应升级版元老怪兽（只要未重复）
+  const signature: Record<FactionId, MonsterSpeciesId> = {
+    chinese: 'ink_fluff',
+    math: 'math_fluff',
+    english: 'abc_fluff',
+  };
+  if (isFirstInFaction && !usedSpecies.has(signature[factionId])) {
+    return signature[factionId];
+  }
+
+  const available = TASK_MONSTER_POOL.filter((id) => !usedSpecies.has(id));
+  const pool = available.length > 0 ? available : TASK_MONSTER_POOL;
+  return pool[Math.floor(Math.random() * pool.length)];
 }
 
 export interface MonsterMeta {
@@ -185,14 +532,8 @@ export const MONSTER_META: Record<MonsterId, MonsterMeta> = {
     bodyColor: '#FF7A59',
     bodyDark: '#D94B2B',
     cheekColor: '#FFB3A1',
-    lore: '平时最爱挥舞头顶的大毛笔炫耀，可一旦你认认真真写完生字和背诵，它就会吓得直掉墨点！',
-    quotes: {
-      fierce: ['哼！今天的语文作业你绝对写不完！', '嘎哈哈，生字宝宝全被我藏起来啦！'],
-      alert: ['哎哟！居然开始写了？不过我才不怕！', '切，这才写了一点点嘛！'],
-      scared: ['糟、糟糕…你怎么写得这么工整呀！', '冷汗直流…别再写啦！'],
-      begging: ['呜呜呜饶命啊，我快变成墨水团啦！', '举小白旗！语文大侠手下留情！'],
-      defeated: ['我还会再回来的…（灵魂飘走）', '变成乖乖毛毛团了…'],
-    },
+    lore: '每完成一项语文作业，就击败一只守关毛毛怪并掉落闪亮宝石！',
+    quotes: MONSTER_SPECIES.ink_fluff.quotes,
   },
   math: {
     id: 'math',
@@ -204,14 +545,8 @@ export const MONSTER_META: Record<MonsterId, MonsterMeta> = {
     bodyColor: '#5BA4FF',
     bodyDark: '#2563EB',
     cheekColor: '#BAE6FD',
-    lore: '最喜欢把加减乘除搅成一团毛线，但只要你动动小脑筋算出正确答案，它瞬间就会晕头转向！',
-    quotes: {
-      fierce: ['接招吧！超难口算和应用题来啦！', '算不出来了吧？哈哈哈！'],
-      alert: ['咦？居然全算对了？有点厉害嘛！', '等等，我再检查一下题！'],
-      scared: ['天哪，你的计算速度也太快了吧！', '我的三角尺都在发抖了…'],
-      begging: ['别算啦别算啦，我头顶冒烟啦！', '求求你放过我这个小毛团吧！'],
-      defeated: ['1 + 1 = 灵魂出窍…', '彻底服气啦，数学小天才！'],
-    },
+    lore: '每完成一项数学作业，就击败一只守关毛毛怪并掉落闪亮宝石！',
+    quotes: MONSTER_SPECIES.math_fluff.quotes,
   },
   english: {
     id: 'english',
@@ -223,14 +558,8 @@ export const MONSTER_META: Record<MonsterId, MonsterMeta> = {
     bodyColor: '#4ADE80',
     bodyDark: '#16A34A',
     cheekColor: '#BBF7D0',
-    lore: '整天哼着走调的字母歌到处跑，听到你大声朗读流利的英语，它的 ABC 触角就会吓得打结！',
-    quotes: {
-      fierce: ['Hello! 这些单词你肯定记不住！', 'A-B-C，快来挑战我呀！'],
-      alert: ['Oops! 你的发音怎么这么标准？', 'Wait a second! 别这么快！'],
-      scared: ['Oh no! 我的字母触角在发抖啦！', 'Help! 这位小勇士太强了！'],
-      begging: ['Please! 举白旗投降了呜呜！', 'I give up! 快要撑不住啦！'],
-      defeated: ['Bye-bye…（灵魂飘走中）', 'Good job! 我彻底倒地啦…'],
-    },
+    lore: '每完成一项英语作业，就击败一只守关毛毛怪并掉落闪亮宝石！',
+    quotes: MONSTER_SPECIES.abc_fluff.quotes,
   },
   reading: {
     id: 'reading',
@@ -242,14 +571,8 @@ export const MONSTER_META: Record<MonsterId, MonsterMeta> = {
     bodyColor: '#A78BFA',
     bodyDark: '#6D28D9',
     cheekColor: '#F5D0FE',
-    lore: '每日最强大的终极大 BOSS！身上藏着闪耀的红宝石与传说粉宝石。只有静心阅读并击退三阵营小怪，才能破除它的魔法护盾，释放终极一击！',
-    quotes: {
-      fierce: ['吼呜！我是每日大BOSS，敢来挑战书海吗？', '想要我体内的粉宝石？先过阅读这关！'],
-      alert: ['嗯？居然在认真看书？护盾有点晃动了！', '书香之力正在削弱我的魔法！'],
-      scared: ['不、不可能！你的阅读专注力太强了！', '我的大魔王威严正在瓦解…'],
-      begging: ['呜哇！护盾快碎啦，粉宝石快藏不住了！', '大侠饶命，别放终极一击呀！'],
-      defeated: ['轰隆——大魔王变成软绵绵毛毛团啦！', '灵魂升天…粉宝石归你啦！'],
-    },
+    lore: '每日最强大的终极大 BOSS！击退三阵营全部小怪并完成阅读，即可破盾释放终极一击！',
+    quotes: MONSTER_SPECIES.book_dragon.quotes,
   },
 };
 
@@ -309,23 +632,33 @@ export function getHeroTitle(level: number): HeroTitle {
 }
 
 export const HERO_AVATARS = [
-  { id: 'hero_knight', name: '小骑士', emoji: '🛡️', bg: '#FFEDD5' },
-  { id: 'hero_mage', name: '小法师', emoji: '🧙', bg: '#EDE9FE' },
-  { id: 'hero_astro', name: '小宇航员', emoji: '👩‍🚀', bg: '#DBEAFE' },
-  { id: 'hero_cat', name: '喵喵勇者', emoji: '🐱', bg: '#FCE7F3' },
+  { id: 'hero_knight', name: '元气小骑士', emoji: '🛡️', bg: '#FFEDD5' },
+  { id: 'hero_mage', name: '星光小法师', emoji: '🧙', bg: '#EDE9FE' },
+  { id: 'hero_astro', name: '太空小勇者', emoji: '👩‍🚀', bg: '#DBEAFE' },
+  { id: 'hero_cat', name: '喵喵小侠客', emoji: '🐱', bg: '#FCE7F3' },
 ];
 
+export const HAIR_COLORS = [
+  { id: 'brown', label: '栗子棕', hex: '#5C3D2E' },
+  { id: 'black', label: '乌黑', hex: '#2B2129' },
+  { id: 'gold', label: '阳光金', hex: '#EAB308' },
+  { id: 'pink', label: '樱花粉', hex: '#EC4899' },
+  { id: 'blue', label: '星空蓝', hex: '#3B82F6' },
+  { id: 'orange', label: '暖橘红', hex: '#F97316' },
+];
+
+/** v3.0 平衡后宝石掉率：一任务一怪兽 -> 小怪 65% 绿 / 28% 蓝 / 7% 红；BOSS 保底红/粉 */
 export function rollMonsterGems(monsterId: MonsterId, streakDays: number): GemType[] {
   const r = Math.random();
   if (monsterId === 'reading') {
-    const pinkChance = streakDays >= 6 ? 1.0 : streakDays >= 2 ? 0.7 : 0.4;
+    const pinkChance = streakDays >= 6 ? 1.0 : streakDays >= 2 ? 0.7 : 0.45;
     const primary: GemType = r < pinkChance ? 'pink' : 'red';
     const bonusRoll = Math.random();
     const bonus: GemType = bonusRoll < 0.35 ? 'red' : bonusRoll < 0.75 ? 'blue' : 'green';
     return [primary, bonus];
   }
-  if (r < 0.45) return ['green'];
-  if (r < 0.85) return ['blue'];
+  if (r < 0.65) return ['green'];
+  if (r < 0.93) return ['blue'];
   return ['red'];
 }
 
@@ -352,7 +685,94 @@ export const DEFAULT_REAL_REWARDS: RealReward[] = [
   { id: 'rw_toy', title: '心仪的大玩具或绘本套装', cost: 200, emoji: '🎁', description: '攒够金币实现超级大心愿！' },
 ];
 
+/** v3.0 拟人化主角 5 部位 DIY 换装与武器商店 */
 export const VIRTUAL_SHOP_ITEMS: VirtualItem[] = [
+  // ---- 发型 ----
+  {
+    id: 'hair_spiky',
+    name: '元气刺猬短发',
+    category: 'hair',
+    cost: 0,
+    minLevel: 1,
+    emoji: '👦',
+    description: '清爽干练的少年短发，免费默认款！',
+  },
+  {
+    id: 'hair_bob',
+    name: '蓬松波波短发',
+    category: 'hair',
+    cost: 0,
+    minLevel: 1,
+    emoji: '👧',
+    description: '圆嘟嘟超可爱的齐刘海发型，免费！',
+  },
+  {
+    id: 'hair_twin',
+    name: '活力双马尾',
+    category: 'hair',
+    cost: 10,
+    minLevel: 1,
+    emoji: '🎀',
+    description: '跑起来一甩一甩的元气双马尾！',
+  },
+  {
+    id: 'hair_hero',
+    name: '酷炫勇者翘毛',
+    category: 'hair',
+    cost: 16,
+    minLevel: 2,
+    emoji: '⚡',
+    description: '动漫主角同款飘逸发型，帅气加倍！',
+  },
+
+  // ---- 头饰/眼镜 ----
+  {
+    id: 'hg_none',
+    name: '清爽无头饰',
+    category: 'headgear',
+    cost: 0,
+    minLevel: 1,
+    emoji: '✨',
+    description: '露出元气小脸蛋！',
+  },
+  {
+    id: 'hg_glasses',
+    name: '学霸圆框眼镜',
+    category: 'headgear',
+    cost: 8,
+    minLevel: 1,
+    emoji: '👓',
+    description: '戴上它答题准确率直线上升！',
+  },
+  {
+    id: 'hg_catears',
+    name: '萌萌猫耳发箍',
+    category: 'headgear',
+    cost: 14,
+    minLevel: 1,
+    emoji: '😺',
+    description: '喵呜！软萌可爱的小猫耳朵！',
+  },
+  {
+    id: 'hg_wizard',
+    name: '星光魔法尖帽',
+    category: 'headgear',
+    cost: 22,
+    minLevel: 2,
+    emoji: '🧙',
+    description: '缀着金色星星的神秘法师帽！',
+  },
+  {
+    id: 'hg_crown',
+    name: '黄金王者小皇冠',
+    category: 'headgear',
+    cost: 36,
+    minLevel: 4,
+    emoji: '👑',
+    description: '打败无数怪兽的小王者专属皇冠！',
+  },
+
+  // ---- 武器 ----
   {
     id: 'wood_sword',
     name: '勇者小木剑',
@@ -408,6 +828,8 @@ export const VIRTUAL_SHOP_ITEMS: VirtualItem[] = [
     attackEffectLabel: '⚡ 圣光终极斩',
     color: '#8B5CF6',
   },
+
+  // ---- 服装/披风 ----
   {
     id: 'skin_default',
     name: '初心冒险服',
@@ -416,6 +838,7 @@ export const VIRTUAL_SHOP_ITEMS: VirtualItem[] = [
     minLevel: 1,
     emoji: '👕',
     description: '轻便舒适的日常打怪装扮。',
+    color: '#3B82F6',
   },
   {
     id: 'skin_cape',
@@ -424,7 +847,8 @@ export const VIRTUAL_SHOP_ITEMS: VirtualItem[] = [
     cost: 12,
     minLevel: 1,
     emoji: '🦸',
-    description: '披上威风凛凛的红披风！',
+    description: '披上威风凛凛的飞扬红披风！',
+    color: '#EF4444',
   },
   {
     id: 'skin_dino',
@@ -434,16 +858,20 @@ export const VIRTUAL_SHOP_ITEMS: VirtualItem[] = [
     minLevel: 3,
     emoji: '🦖',
     description: '嗷呜！比毛毛怪还要霸气可爱！',
+    color: '#22C55E',
   },
   {
     id: 'skin_crown',
-    name: '黄金小王冠',
+    name: '星空大法师袍',
     category: 'skin',
     cost: 45,
     minLevel: 5,
-    emoji: '👑',
-    description: '闪闪发光的作业王者皇冠。',
+    emoji: '🌌',
+    description: '点缀星辰的深紫魔法战袍！',
+    color: '#8B5CF6',
   },
+
+  // ---- 脚边萌宠 ----
   {
     id: 'pet_none',
     name: '暂不带宠物',
@@ -496,17 +924,17 @@ export const PET_EVOLUTIONS: Record<string, Record<1 | 2 | 3, PetEvoStage>> = {
   pet_shiba: {
     1: { level: 1, name: '幼崽小柴犬', emoji: '🐶', assistText: '🐶 小柴犬汪汪助威！', needExpToNext: 30 },
     2: { level: 2, name: '疾风柴犬侠', emoji: '🐕', assistText: '🐕 疾风柴犬闪电补刀！', needExpToNext: 60 },
-    3: { level: 3, name: '黄金雷霆神犬', emoji: '🦮✨', assistText: '⚡ 雷霆神犬超级连击！', needExpToNext: 999 },
+    3: { level: 3, name: '黄金雷霆神犬', emoji: '🦮', assistText: '⚡ 雷霆神犬超级连击！', needExpToNext: 999 },
   },
   pet_cat: {
     1: { level: 1, name: '奶团小奶猫', emoji: '🐱', assistText: '🐱 小奶猫肉垫拍击！', needExpToNext: 30 },
     2: { level: 2, name: '棉花糖剑客猫', emoji: '🐈', assistText: '🐈 剑客猫喵喵旋风斩！', needExpToNext: 60 },
-    3: { level: 3, name: '星辰魔法猫王', emoji: '🐈‍⬛✨', assistText: '🌟 魔法猫王星光制裁！', needExpToNext: 999 },
+    3: { level: 3, name: '星辰魔法猫王', emoji: '🐈‍⬛', assistText: '🌟 魔法猫王星光制裁！', needExpToNext: 999 },
   },
   pet_dragon: {
     1: { level: 1, name: '蛋壳小火龙', emoji: '🦎', assistText: '🦎 小火龙喷出小火星！', needExpToNext: 30 },
     2: { level: 2, name: '烈焰飞天龙', emoji: '🐲', assistText: '🐲 飞天龙烈焰吐息！', needExpToNext: 60 },
-    3: { level: 3, name: '传说圣光巨龙', emoji: '🐉✨', assistText: '🔥 圣光巨龙终极龙息！', needExpToNext: 999 },
+    3: { level: 3, name: '传说圣光巨龙', emoji: '🐉', assistText: '🔥 圣光巨龙终极龙息！', needExpToNext: 999 },
   },
 };
 
@@ -544,4 +972,5 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { id: 'streak_7', title: '一周满勤传说', description: '连续 7 天满勤打卡，自律之星！', emoji: '🏆' },
   { id: 'pet_evo', title: '王牌驯兽师', description: '通过喂食小饼干让助战小宠物成功进化', emoji: '🐾' },
   { id: 'quality_star', title: '作业质量之星', description: '获得爸爸妈妈颁发的作业质量暴击奖励', emoji: '🌟' },
+  { id: 'collector_8', title: '毛毛怪收集家', description: '在 16 种毛毛团图鉴中点亮至少 8 种', emoji: '📖' },
 ];
